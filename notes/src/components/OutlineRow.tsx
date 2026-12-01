@@ -1,6 +1,9 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ContainerRef, ItemStatus, JournalItem } from '../core/types';
 import { DropPosition } from '../state/journalActions';
+import { AutoGrowTextarea } from './AutoGrowTextarea';
+import { EditToolbar } from './EditToolbar';
+import { InlineCreateAction, InlineCreateInput } from './InlineCreateInput';
 import { MoveForm } from './MoveForm';
 
 export type DragHoverState = {
@@ -20,7 +23,12 @@ type OutlineRowProps = {
   onEditTitle: (id: string, title: string) => void;
   onEditDetails?: (id: string, body: string) => void;
   onSetStatus: (id: string, status: ItemStatus) => void;
-  onAddSubItem: (parentId: string, title: string) => void;
+  onAddSubItem: (
+    parentId: string,
+    title: string,
+    body?: string,
+    action?: InlineCreateAction
+  ) => void;
   onReorder: (id: string, direction: 'up' | 'down') => void;
   onIndent?: (id: string) => void;
   onOutdent?: (id: string) => void;
@@ -28,6 +36,8 @@ type OutlineRowProps = {
   onDelete: (id: string) => void;
   dragState?: DragHoverState | null;
   onStartDrag?: (id: string) => void;
+  focusTitleId?: string | null;
+  onClearFocusTitle?: () => void;
 };
 
 const renderTextWithLinks = (text: string) => {
@@ -69,25 +79,30 @@ export const OutlineRow: React.FC<OutlineRowProps> = ({
   onDelete,
   dragState,
   onStartDrag,
+  focusTitleId,
+  onClearFocusTitle,
 }) => {
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(item.title);
   const [editingDetails, setEditingDetails] = useState(false);
   const [detailsDraft, setDetailsDraft] = useState(item.body);
-  const detailsRef = useRef<HTMLTextAreaElement | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [addingSub, setAddingSub] = useState(false);
-  const [subTitle, setSubTitle] = useState('');
   const [moveOpen, setMoveOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
 
-  useLayoutEffect(() => {
-    const el = detailsRef.current;
-    if (!editingDetails || !el) return;
-    el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight}px`;
-  }, [editingDetails, detailsDraft]);
+  useEffect(() => {
+    if (focusTitleId === item.id) {
+      setTitleDraft(item.title);
+      setEditingTitle(true);
+      requestAnimationFrame(() => {
+        titleInputRef.current?.focus();
+      });
+      onClearFocusTitle?.();
+    }
+  }, [focusTitleId, item.id, item.title, onClearFocusTitle]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -152,15 +167,6 @@ export const OutlineRow: React.FC<OutlineRowProps> = ({
     } else {
       setTitleDraft(item.title);
     }
-  };
-
-  const submitSub = () => {
-    const trimmed = subTitle.trim();
-    if (trimmed) {
-      onAddSubItem(item.id, trimmed);
-    }
-    setSubTitle('');
-    setAddingSub(false);
   };
 
   const isDraggingThis = dragState?.draggedId === item.id;
@@ -231,6 +237,7 @@ export const OutlineRow: React.FC<OutlineRowProps> = ({
 
             {editingTitle && !isCalendar ? (
               <input
+                ref={titleInputRef}
                 type="text"
                 className="inline-title-input"
                 value={titleDraft}
@@ -240,9 +247,13 @@ export const OutlineRow: React.FC<OutlineRowProps> = ({
                 onKeyDown={(e) => {
                   if (e.key === 'Tab') {
                     e.preventDefault();
-                    commitTitle();
-                    if (e.shiftKey && canOutdent) onOutdent?.(item.id);
-                    else if (!e.shiftKey && canIndent) onIndent?.(item.id);
+                    if (e.shiftKey && canOutdent) {
+                      commitTitle();
+                      onOutdent?.(item.id);
+                    } else if (!e.shiftKey && canIndent) {
+                      commitTitle();
+                      onIndent?.(item.id);
+                    }
                     return;
                   }
                   if (e.key === 'Enter' && e.shiftKey) {
@@ -270,8 +281,7 @@ export const OutlineRow: React.FC<OutlineRowProps> = ({
           </div>
 
           {editingDetails && onEditDetails ? (
-            <textarea
-              ref={detailsRef}
+            <AutoGrowTextarea
               className="inline-details-editor"
               rows={2}
               autoFocus
@@ -311,52 +321,16 @@ export const OutlineRow: React.FC<OutlineRowProps> = ({
           )}
 
           {(editingTitle || editingDetails) && !isCalendar && (
-            <div className="edit-toolbar" role="toolbar" aria-label="Edit item position">
-              <button
-                type="button"
-                className="edit-tool-btn"
-                disabled={!canOutdent}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => onOutdent?.(item.id)}
-                title="Outdent (Shift+Tab)"
-                aria-label="Outdent"
-              >
-                ⇤
-              </button>
-              <button
-                type="button"
-                className="edit-tool-btn"
-                disabled={!canIndent}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => onIndent?.(item.id)}
-                title="Indent (Tab)"
-                aria-label="Indent"
-              >
-                ⇥
-              </button>
-              <button
-                type="button"
-                className="edit-tool-btn"
-                disabled={!canMoveUp}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => onReorder(item.id, 'up')}
-                title="Move up"
-                aria-label="Move up"
-              >
-                ↑
-              </button>
-              <button
-                type="button"
-                className="edit-tool-btn"
-                disabled={!canMoveDown}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => onReorder(item.id, 'down')}
-                title="Move down"
-                aria-label="Move down"
-              >
-                ↓
-              </button>
-            </div>
+            <EditToolbar
+              canOutdent={canOutdent}
+              canIndent={canIndent}
+              canMoveUp={canMoveUp}
+              canMoveDown={canMoveDown}
+              onOutdent={() => onOutdent?.(item.id)}
+              onIndent={() => onIndent?.(item.id)}
+              onMoveUp={() => onReorder(item.id, 'up')}
+              onMoveDown={() => onReorder(item.id, 'down')}
+            />
           )}
 
           {moveOpen && (
@@ -373,23 +347,17 @@ export const OutlineRow: React.FC<OutlineRowProps> = ({
           )}
 
           {addingSub && (
-            <div className="inline-add-sub">
-              <input
-                type="text"
-                placeholder="Sub-item title..."
-                value={subTitle}
-                autoFocus
-                onChange={(e) => setSubTitle(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') submitSub();
-                  if (e.key === 'Escape') {
-                    setSubTitle('');
-                    setAddingSub(false);
-                  }
-                }}
-                onBlur={submitSub}
-              />
-            </div>
+            <InlineCreateInput
+              placeholder="Sub-item title..."
+              canIndent={children.length > 0 && !children[children.length - 1]?.calendar}
+              canOutdent={true}
+              canMoveUp={children.length > 0}
+              onSubmit={(t, b, action) => {
+                onAddSubItem(item.id, t, b, action);
+                setAddingSub(false);
+              }}
+              onCancel={() => setAddingSub(false)}
+            />
           )}
         </div>
 
@@ -542,6 +510,8 @@ export const OutlineRow: React.FC<OutlineRowProps> = ({
             onDelete={onDelete}
             dragState={dragState}
             onStartDrag={onStartDrag}
+            focusTitleId={focusTitleId}
+            onClearFocusTitle={onClearFocusTitle}
           />
         ))}
     </div>

@@ -149,7 +149,7 @@ export const ChatBubble: React.FC<ChatBubbleProps> = ({
       {open && (
         <div className="chat-panel">
           <div className="chat-header">
-            <span>Gemini Assistant</span>
+            <span title={`Model: ${model}`}>Gemini Assistant</span>
             <div className="chat-header-actions">
               <button
                 type="button"

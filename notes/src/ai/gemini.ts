@@ -226,7 +226,7 @@ export const blobToBase64 = (blob: Blob): Promise<string> =>
     reader.readAsDataURL(blob);
   });
 
-const FALLBACK_MODELS = ['gemini-3.8-flash', 'gemini-2.5-flash'];
+const FALLBACK_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -252,9 +252,12 @@ const generateContentWithRetry = async (
         body: JSON.stringify(payload),
       });
       if (res.ok) return res;
-      lastRes = res;
+      if (i === 0 || res.status !== 404) {
+        lastRes = res;
+      }
       if (res.status !== 503 && res.status !== 429) {
-        return res;
+        if (i === 0) return res;
+        break;
       }
     }
   }

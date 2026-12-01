@@ -122,7 +122,7 @@ All sync runs directly against `https://api.github.com/repos/{owner}/{repo}` (co
 
 Implemented after the core offline `IndexedDB` store, GitHub sync, UI views, and calendar sync are working.
 
-- **Direct REST call:** Browser calls `generativelanguage.googleapis.com` (`generateContent`) using the user's stored Gemini API key and selected model (preset dropdown: `gemini-4-hydrogen` default, `gemini-4-argon`, `gemini-3.8-flash`, `gemini-3.5-flash-lite`, `gemini-2.5-flash`, or custom model ID).
+- **Direct REST call:** Browser calls `generativelanguage.googleapis.com` (`generateContent`) using the user's stored Gemini API key and selected model (preset dropdown: `gemini-4-hydrogen` default, `gemini-4-argon`, `gemini-3.8-flash`, `gemini-3.5-flash-lite`, or custom model ID; retries `503`/`429` and falls back to `gemini-3.8-flash` / `gemini-3.5-flash-lite`).
 - **Text & Voice input in one chat box:**
   - **Text:** Multiline input (`Enter` sends, `Shift+Enter` newline).
   - **Voice (tap-to-talk mic button):** Record audio via `MediaRecorder` (`audio/mp4` on iOS Safari, `audio/webm` on Chrome/desktop) and send the audio clip directly as multimodal input to `generateContent`. Avoids `webkitSpeechRecognition` quirks in iPhone standalone PWAs and handles mixed English + Chinese natively without a separate transcription step.
@@ -159,7 +159,7 @@ Implemented after the core offline `IndexedDB` store, GitHub sync, UI views, and
 - **Header:** App title, `Online`/`Offline` + unsynced count badge, Search input, `✓ Done` toggle, and **Settings** button.
 - **Overdue:** Collapsible section (`▸ Overdue (N)`, collapsed by default) for past-dated open non-calendar items whose period end date is before today (current week, month, and year items are not overdue), with bulk **Mark all done** / **Archive all** and per-row **Today** / **✓** actions.
 - **Today / Selected Day:** Collapsible section (`▾ Today · YYYY-MM-DD ddd (N)`) with `‹` / `Today` / `›` / date picker navigation, root outline rows, and a `+` button at the bottom to add an item to that day.
-- **Upcoming:** Collapsible section (`▾ Upcoming (N)`) showing current week/month/year plans first after Today and keeping the next 1 month open (`YYYY-MM-DD ddd` with 3-letter weekday). Items beyond 1 month are collapsed by default: grouped by month (`▸ YYYY-MM`) for the current year, and by year then month (`▸ YYYY` → `▸ YYYY-MM`) for future years. Each group header has a compact `+` button (and **Open day** for day groups).
+- **Upcoming:** Collapsible section (`▾ Upcoming (N)`) showing current week/month/year plans first after Today and keeping the current and next calendar month open (`YYYY-MM-DD ddd` with 3-letter weekday) so no month is split in half. Items beyond next month are collapsed by default: grouped by month (`▸ YYYY-MM`) for the current year, and by year then month (`▸ YYYY` → `▸ YYYY-MM`) for future years. Each group header has a compact `+` button (and **Open day** for day groups).
 - **Notes:** Collapsible section (`▾ Notes (N)`) for undated notes, with a `+` button at the bottom.
 - **Archived:** Collapsible section (`▸ Archived (N)`, collapsed by default) with per-row **Unarchive**.
 - **Floating Bottom-Right Controls:**
@@ -168,7 +168,7 @@ Implemented after the core offline `IndexedDB` store, GitHub sync, UI views, and
 
 ### Zoom View (Item Detail Page)
 - **Navigation:** `‹ Back` button and clickable ancestor breadcrumbs (`Container / Parent / …`).
-- **Header & Actions:** Inline editable title (`Shift+Enter` saves and opens the details editor), status pill, time-of-day editor (day items only), `✓ Done`/Reopen, `→ Move…`, Archive/Unarchive, and two-tap `Delete`.
+- **Header & Actions:** Inline editable title (`Shift+Enter` saves and opens the details editor, `Tab`/`Shift+Tab` indents/outdents), shared `EditToolbar` (`⇤` `⇥` `↑` `↓`) when editing title or details, status pill, time-of-day editor (day items only), `✓ Done`/Reopen, `→ Move…`, Archive/Unarchive, and two-tap `Delete`.
 - **Details:** Clamped 4-line preview with plain-text `show more` / `show less` toggle (or `+ Add details` when empty); tapping details opens a full-height auto-growing `<textarea>` that saves and collapses on blur.
 - **Sub-items & History:** Nested `OutlineRow` list with `+` to add sub-items, plus collapsible `▸ History (N)` log at the bottom.
 
@@ -217,7 +217,7 @@ notes/
     │   └── gcal.ts         # GIS + Google Calendar REST fetch
     ├── ai/
     │   └── gemini.ts       # Gemini REST + voice/text + function calling tools
-    └── components/         # OutlineRow, ZoomView, MoveForm, QuickAddModal, ChatBubble, SettingsModal
+    └── components/         # OutlineRow, ZoomView, EditToolbar, AutoGrowTextarea, InlineCreateInput, MoveForm, QuickAddModal, ChatBubble, SettingsModal
 ```
 
 - **Unit tests (`pnpm --filter notes test`):** Vitest suite covering `markdown.ts`, `slug.ts`, `order.ts`, `tree.ts`, `merge.ts`, and `calendar.ts` (round-trip fidelity against `journal/` format fixtures).

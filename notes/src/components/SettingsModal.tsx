@@ -6,7 +6,6 @@ const GEMINI_MODEL_PRESETS = [
   { id: 'gemini-4-argon', label: 'Gemini 4 Argon' },
   { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
   { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' },
-  { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
 ];
 
 const TIMEZONE_PRESETS = [

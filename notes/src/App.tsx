@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createExecutorFromItems } from './ai/gemini';
 import { ChatBubble } from './components/ChatBubble';
+import { InlineCreateAction, InlineCreateInput } from './components/InlineCreateInput';
 import { DragHoverState, OutlineRow } from './components/OutlineRow';
 import { QuickAddModal } from './components/QuickAddModal';
 import { SettingsModal } from './components/SettingsModal';
@@ -80,10 +81,10 @@ export default function App() {
   const [quickAddOpen, setQuickAddOpen] = useState(false);
 
   const [addingFor, setAddingFor] = useState<string | null>(null);
-  const [newTitle, setNewTitle] = useState('');
   const [syncing, setSyncing] = useState(false);
   const [syncStatus, setSyncStatus] = useState<string | null>(null);
   const [undoCount, setUndoCount] = useState(0);
+  const [focusTitleId, setFocusTitleId] = useState<string | null>(null);
   const [dragState, setDragState] = useState<DragHoverState | null>(null);
   const dragStateRef = useRef<DragHoverState | null>(null);
   dragStateRef.current = dragState;
@@ -93,6 +94,7 @@ export default function App() {
 
   const itemsRef = useRef<JournalItem[]>(items);
   itemsRef.current = items;
+  const mutationEpochRef = useRef<number>(0);
   const undoStackRef = useRef<
     Array<{ items: JournalItem[]; pendingDeletes: string[] }>
   >([]);
@@ -143,6 +145,7 @@ export default function App() {
       recordUndo = true
     ) => {
       if (recordUndo && nextItems !== itemsRef.current) {
+        mutationEpochRef.current += 1;
         undoStackRef.current = [
           ...undoStackRef.current.slice(-19),
           {
@@ -208,17 +211,36 @@ export default function App() {
     title: string,
     parentId: string | null = null,
     body?: string,
-    time?: string
+    time?: string,
+    action?: InlineCreateAction
   ) => {
-    const { items: nextItems, created } = createJournalItem(itemsRef.current, {
+    const res = createJournalItem(itemsRef.current, {
       title,
       body,
       container,
       parentId,
       time,
     });
-    void persistItems(nextItems);
-    return created;
+    let nextItems = res.items;
+    let deletedPaths: string[] = [];
+
+    if (action === 'indent') {
+      const indented = indentItem(nextItems, res.created.id);
+      nextItems = indented.items;
+      deletedPaths = indented.deletedPaths;
+      setFocusTitleId(res.created.id);
+    } else if (action === 'outdent') {
+      const outdented = outdentItem(nextItems, res.created.id);
+      nextItems = outdented.items;
+      deletedPaths = outdented.deletedPaths;
+      setFocusTitleId(res.created.id);
+    } else if (action === 'up') {
+      nextItems = reorderItemInSiblings(nextItems, res.created.id, 'up');
+      setFocusTitleId(res.created.id);
+    }
+
+    void persistItems(nextItems, deletedPaths);
+    return res.created;
   };
 
   const handleEditContent = (
@@ -247,12 +269,14 @@ export default function App() {
   };
 
   const handleReorder = (id: string, direction: 'up' | 'down') => {
+    setFocusTitleId(id);
     void persistItems(reorderItemInSiblings(itemsRef.current, id, direction));
   };
 
   const handleIndent = (id: string) => {
     const { items: nextItems, deletedPaths } = indentItem(itemsRef.current, id);
     if (nextItems !== itemsRef.current) {
+      setFocusTitleId(id);
       void persistItems(nextItems, deletedPaths);
     }
   };
@@ -260,6 +284,7 @@ export default function App() {
   const handleOutdent = (id: string) => {
     const { items: nextItems, deletedPaths } = outdentItem(itemsRef.current, id);
     if (nextItems !== itemsRef.current) {
+      setFocusTitleId(id);
       void persistItems(nextItems, deletedPaths);
     }
   };
@@ -447,13 +472,42 @@ export default function App() {
           );
           return;
         }
+        const pushEpoch = mutationEpochRef.current;
+        const snapshotUpdatedAt = new Map(
+          currentItems.map((i) => [i.id, i.updatedAt])
+        );
         const pushed = await pushToGitHub(s, currentItems, allDeletes, currentMeta);
-        await replaceAllItems(pushed.items);
-        setItems(pushed.items);
-        itemsRef.current = pushed.items;
+        const pushedById = new Map(pushed.items.map((i) => [i.id, i]));
+
+        const finalItems =
+          mutationEpochRef.current === pushEpoch
+            ? pushed.items
+            : itemsRef.current.map((live) => {
+                const p = pushedById.get(live.id);
+                if (!p) return live;
+                const unchangedDuringPush =
+                  snapshotUpdatedAt.get(live.id) === live.updatedAt;
+                return unchangedDuringPush
+                  ? { ...live, dirty: false, remoteSha: p.remoteSha }
+                  : { ...live, remoteSha: p.remoteSha };
+              });
+
+        await replaceAllItems(finalItems);
+        setItems(finalItems);
+        itemsRef.current = finalItems;
+
+        const pushedDeleteSet = new Set(allDeletes);
+        const remainingDeletes =
+          mutationEpochRef.current === pushEpoch
+            ? []
+            : pendingDeletesRef.current.filter((p) => !pushedDeleteSet.has(p));
         await clearPendingDeletes();
-        setPendingDeletes([]);
-        pendingDeletesRef.current = [];
+        if (remainingDeletes.length > 0) {
+          await addPendingDeletes(remainingDeletes);
+        }
+        setPendingDeletes(remainingDeletes);
+        pendingDeletesRef.current = remainingDeletes;
+
         await updateMeta(pushed.meta);
         pushedCount = pushed.pushedCount;
         deletedCount = pushed.deletedCount;
@@ -484,12 +538,21 @@ export default function App() {
     setSyncing(true);
     setSyncStatus('Pulling from GitHub…');
     try {
+      const pullEpoch = mutationEpochRef.current;
       const pulled = await pullFromGitHub(
         settingsRef.current,
         itemsRef.current,
         metaRef.current
       );
+      if (mutationEpochRef.current !== pullEpoch) {
+        setSyncStatus('Local edits in progress — pull skipped');
+        return;
+      }
       const cal = await runCalendarSync(pulled.items);
+      if (mutationEpochRef.current !== pullEpoch) {
+        setSyncStatus('Local edits in progress — pull skipped');
+        return;
+      }
       await persistItems(cal.items, cal.deletedPaths, false);
       await updateMeta(pulled.meta);
       setSyncStatus(`Pulled (${pulled.downloadedCount} updated)`);
@@ -507,7 +570,11 @@ export default function App() {
     setSyncing(true);
     setSyncStatus('Pushing to GitHub…');
     try {
+      const pushEpoch = mutationEpochRef.current;
       const cal = await runCalendarSync(itemsRef.current);
+      const snapshotUpdatedAt = new Map(
+        cal.items.map((i) => [i.id, i.updatedAt])
+      );
       const allDeletes = Array.from(
         new Set([...pendingDeletesRef.current, ...cal.deletedPaths])
       );
@@ -517,12 +584,36 @@ export default function App() {
         allDeletes,
         metaRef.current
       );
-      await replaceAllItems(pushed.items);
-      setItems(pushed.items);
-      itemsRef.current = pushed.items;
+      const pushedById = new Map(pushed.items.map((i) => [i.id, i]));
+      const finalItems =
+        mutationEpochRef.current === pushEpoch
+          ? pushed.items
+          : itemsRef.current.map((live) => {
+              const p = pushedById.get(live.id);
+              if (!p) return live;
+              const unchangedDuringPush =
+                snapshotUpdatedAt.get(live.id) === live.updatedAt;
+              return unchangedDuringPush
+                ? { ...live, dirty: false, remoteSha: p.remoteSha }
+                : { ...live, remoteSha: p.remoteSha };
+            });
+
+      await replaceAllItems(finalItems);
+      setItems(finalItems);
+      itemsRef.current = finalItems;
+
+      const pushedDeleteSet = new Set(allDeletes);
+      const remainingDeletes =
+        mutationEpochRef.current === pushEpoch
+          ? []
+          : pendingDeletesRef.current.filter((p) => !pushedDeleteSet.has(p));
       await clearPendingDeletes();
-      setPendingDeletes([]);
-      pendingDeletesRef.current = [];
+      if (remainingDeletes.length > 0) {
+        await addPendingDeletes(remainingDeletes);
+      }
+      setPendingDeletes(remainingDeletes);
+      pendingDeletesRef.current = remainingDeletes;
+
       await updateMeta(pushed.meta);
       setSyncStatus(
         pushed.pushedCount === 0 && pushed.deletedCount === 0
@@ -694,7 +785,7 @@ export default function App() {
   }, [items, selectedDay, meta.showDone]);
 
   const upcomingGrouped = useMemo(() => {
-    const oneMonthCutoff = addMonthsClamped(todayStr, 1);
+    const openMonthCutoff = addMonthsClamped(todayStr, 1).slice(0, 7);
     const currentYear = todayStr.slice(0, 4);
 
     const nearContainers: ContainerRef[] = [];
@@ -703,12 +794,12 @@ export default function App() {
 
     for (const c of upcomingContainers) {
       const sortDate = containerToSortDate(c);
-      if (sortDate <= oneMonthCutoff) {
+      const month = sortDate.slice(0, 7);
+      const year = sortDate.slice(0, 4);
+      if (month <= openMonthCutoff) {
         nearContainers.push(c);
         continue;
       }
-      const year = sortDate.slice(0, 4);
-      const month = sortDate.slice(0, 7);
       if (year === currentYear) {
         const list = thisYearMonths.get(month) ?? [];
         list.push(c);
@@ -766,7 +857,6 @@ export default function App() {
               title="Add item"
               onClick={() => {
                 setAddingFor(groupKey);
-                setNewTitle('');
               }}
             >
               +
@@ -785,7 +875,9 @@ export default function App() {
             onEditTitle={(id, t) => handleEditContent(id, { title: t })}
             onEditDetails={(id, b) => handleEditContent(id, { body: b })}
             onSetStatus={handleSetStatus}
-            onAddSubItem={(pid, t) => handleCreate(container, t, pid)}
+            onAddSubItem={(pid, t, b, action) =>
+              handleCreate(container, t, pid, b, undefined, action)
+            }
             onReorder={handleReorder}
             onIndent={handleIndent}
             onOutdent={handleOutdent}
@@ -795,36 +887,21 @@ export default function App() {
             onStartDrag={(id) =>
               setDragState({ draggedId: id, overId: null, position: null })
             }
+            focusTitleId={focusTitleId}
+            onClearFocusTitle={() => setFocusTitleId(null)}
           />
         ))}
         {addingFor === groupKey && (
-          <div className="inline-add-sub">
-            <input
-              type="text"
-              placeholder={`New item in ${containerDisplayLabel(container)}…`}
-              value={newTitle}
-              autoFocus
-              onChange={(e) => setNewTitle(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && newTitle.trim()) {
-                  handleCreate(container, newTitle.trim());
-                  setNewTitle('');
-                  setAddingFor(null);
-                }
-                if (e.key === 'Escape') {
-                  setNewTitle('');
-                  setAddingFor(null);
-                }
-              }}
-              onBlur={() => {
-                if (newTitle.trim()) {
-                  handleCreate(container, newTitle.trim());
-                }
-                setNewTitle('');
-                setAddingFor(null);
-              }}
-            />
-          </div>
+          <InlineCreateInput
+            placeholder={`New item in ${containerDisplayLabel(container)}…`}
+            canIndent={groupItems.length > 0 && !groupItems[groupItems.length - 1]?.calendar}
+            canMoveUp={groupItems.length > 0}
+            onSubmit={(t, b, action) => {
+              handleCreate(container, t, null, b, undefined, action);
+              setAddingFor(null);
+            }}
+            onCancel={() => setAddingFor(null)}
+          />
         )}
       </div>
     );
@@ -957,9 +1034,11 @@ export default function App() {
           onToggleCollapse={handleToggleCollapse}
           onEditContent={handleEditContent}
           onSetStatus={handleSetStatus}
-          onAddSubItem={(parentId, title) => {
+          onAddSubItem={(parentId, title, body, action) => {
             const parent = items.find((i) => i.id === parentId);
-            if (parent) handleCreate(parent.container, title, parentId);
+            if (parent) {
+              handleCreate(parent.container, title, parentId, body, undefined, action);
+            }
           }}
           onReorder={handleReorder}
           onIndent={handleIndent}
@@ -970,6 +1049,8 @@ export default function App() {
           onStartDrag={(id) =>
             setDragState({ draggedId: id, overId: null, position: null })
           }
+          focusTitleId={focusTitleId}
+          onClearFocusTitle={() => setFocusTitleId(null)}
         />
       ) : searchQuery.trim().length >= 2 ? (
         <section className="search-results">
@@ -1126,8 +1207,8 @@ export default function App() {
                     onEditTitle={(id, t) => handleEditContent(id, { title: t })}
                     onEditDetails={(id, b) => handleEditContent(id, { body: b })}
                     onSetStatus={handleSetStatus}
-                    onAddSubItem={(pid, t) =>
-                      handleCreate({ kind: 'day', key: selectedDay }, t, pid)
+                    onAddSubItem={(pid, t, b, action) =>
+                      handleCreate({ kind: 'day', key: selectedDay }, t, pid, b, undefined, action)
                     }
                     onReorder={handleReorder}
                     onIndent={handleIndent}
@@ -1138,37 +1219,22 @@ export default function App() {
                     onStartDrag={(id) =>
                       setDragState({ draggedId: id, overId: null, position: null })
                     }
+                    focusTitleId={focusTitleId}
+                    onClearFocusTitle={() => setFocusTitleId(null)}
                   />
                 ))}
 
                 {addingFor === 'day' ? (
-                  <div className="inline-add-sub">
-                    <input
-                      type="text"
-                      placeholder="New item…"
-                      value={newTitle}
-                      autoFocus
-                      onChange={(e) => setNewTitle(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && newTitle.trim()) {
-                          handleCreate({ kind: 'day', key: selectedDay }, newTitle.trim());
-                          setNewTitle('');
-                          setAddingFor(null);
-                        }
-                        if (e.key === 'Escape') {
-                          setNewTitle('');
-                          setAddingFor(null);
-                        }
-                      }}
-                      onBlur={() => {
-                        if (newTitle.trim()) {
-                          handleCreate({ kind: 'day', key: selectedDay }, newTitle.trim());
-                        }
-                        setNewTitle('');
-                        setAddingFor(null);
-                      }}
-                    />
-                  </div>
+                  <InlineCreateInput
+                    placeholder="New item…"
+                    canIndent={dayRoots.length > 0 && !dayRoots[dayRoots.length - 1]?.calendar}
+                    canMoveUp={dayRoots.length > 0}
+                    onSubmit={(t, b, action) => {
+                      handleCreate({ kind: 'day', key: selectedDay }, t, null, b, undefined, action);
+                      setAddingFor(null);
+                    }}
+                    onCancel={() => setAddingFor(null)}
+                  />
                 ) : (
                   <button
                     type="button"
@@ -1296,8 +1362,8 @@ export default function App() {
                     onEditTitle={(id, t) => handleEditContent(id, { title: t })}
                     onEditDetails={(id, b) => handleEditContent(id, { body: b })}
                     onSetStatus={handleSetStatus}
-                    onAddSubItem={(pid, t) =>
-                      handleCreate({ kind: 'notes', key: 'notes' }, t, pid)
+                    onAddSubItem={(pid, t, b, action) =>
+                      handleCreate({ kind: 'notes', key: 'notes' }, t, pid, b, undefined, action)
                     }
                     onReorder={handleReorder}
                     onIndent={handleIndent}
@@ -1308,36 +1374,21 @@ export default function App() {
                     onStartDrag={(id) =>
                       setDragState({ draggedId: id, overId: null, position: null })
                     }
+                    focusTitleId={focusTitleId}
+                    onClearFocusTitle={() => setFocusTitleId(null)}
                   />
                 ))}
                 {addingFor === 'notes' ? (
-                  <div className="inline-add-sub">
-                    <input
-                      type="text"
-                      placeholder="New note…"
-                      value={newTitle}
-                      autoFocus
-                      onChange={(e) => setNewTitle(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && newTitle.trim()) {
-                          handleCreate({ kind: 'notes', key: 'notes' }, newTitle.trim());
-                          setNewTitle('');
-                          setAddingFor(null);
-                        }
-                        if (e.key === 'Escape') {
-                          setNewTitle('');
-                          setAddingFor(null);
-                        }
-                      }}
-                      onBlur={() => {
-                        if (newTitle.trim()) {
-                          handleCreate({ kind: 'notes', key: 'notes' }, newTitle.trim());
-                        }
-                        setNewTitle('');
-                        setAddingFor(null);
-                      }}
-                    />
-                  </div>
+                  <InlineCreateInput
+                    placeholder="New note…"
+                    canIndent={notesRoots.length > 0 && !notesRoots[notesRoots.length - 1]?.calendar}
+                    canMoveUp={notesRoots.length > 0}
+                    onSubmit={(t, b, action) => {
+                      handleCreate({ kind: 'notes', key: 'notes' }, t, null, b, undefined, action);
+                      setAddingFor(null);
+                    }}
+                    onCancel={() => setAddingFor(null)}
+                  />
                 ) : (
                   <button
                     type="button"

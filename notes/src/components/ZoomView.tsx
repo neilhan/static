@@ -1,6 +1,9 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { containerDisplayLabel } from '../core/tree';
 import { ContainerRef, ItemStatus, JournalItem } from '../core/types';
+import { AutoGrowTextarea } from './AutoGrowTextarea';
+import { EditToolbar } from './EditToolbar';
+import { InlineCreateAction, InlineCreateInput } from './InlineCreateInput';
 import { MoveForm } from './MoveForm';
 import { DragHoverState, OutlineRow } from './OutlineRow';
 
@@ -17,7 +20,12 @@ type ZoomViewProps = {
     patch: { title?: string; body?: string; time?: string | undefined }
   ) => void;
   onSetStatus: (id: string, status: ItemStatus) => void;
-  onAddSubItem: (parentId: string, title: string) => void;
+  onAddSubItem: (
+    parentId: string,
+    title: string,
+    body?: string,
+    action?: InlineCreateAction
+  ) => void;
   onReorder: (id: string, direction: 'up' | 'down') => void;
   onIndent: (id: string) => void;
   onOutdent: (id: string) => void;
@@ -25,6 +33,8 @@ type ZoomViewProps = {
   onDelete: (id: string) => void;
   dragState?: DragHoverState | null;
   onStartDrag?: (id: string) => void;
+  focusTitleId?: string | null;
+  onClearFocusTitle?: () => void;
 };
 
 export const ZoomView: React.FC<ZoomViewProps> = ({
@@ -45,34 +55,45 @@ export const ZoomView: React.FC<ZoomViewProps> = ({
   onDelete,
   dragState,
   onStartDrag,
+  focusTitleId,
+  onClearFocusTitle,
 }) => {
   const [title, setTitle] = useState(item.title);
   const [body, setBody] = useState(item.body);
   const [time, setTime] = useState(item.time ?? '');
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [newSub, setNewSub] = useState('');
   const [addingSub, setAddingSub] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [editingTitle, setEditingTitle] = useState(false);
   const [editingDetails, setEditingDetails] = useState(false);
   const [detailsExpanded, setDetailsExpanded] = useState(false);
-  const detailsRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     setTitle(item.title);
     setBody(item.body);
     setTime(item.time ?? '');
     setConfirmDelete(false);
+    setEditingTitle(false);
     setEditingDetails(false);
     setDetailsExpanded(false);
   }, [item.id, item.title, item.body, item.time]);
 
-  useLayoutEffect(() => {
-    const el = detailsRef.current;
-    if (!editingDetails || !el) return;
-    el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight}px`;
-  }, [editingDetails, body]);
+  const siblingList = allItems
+    .filter(
+      (s) =>
+        s.parentId === item.parentId &&
+        s.container.kind === item.container.kind &&
+        s.container.key === item.container.key &&
+        s.status !== 'archived' &&
+        (showDone || s.status !== 'done')
+    )
+    .sort((a, b) => a.order - b.order);
+  const myIdx = siblingList.findIndex((s) => s.id === item.id);
+  const canIndent = myIdx > 0 && !siblingList[myIdx - 1]?.calendar;
+  const canOutdent = item.parentId !== null;
+  const canMoveUp = myIdx > 0;
+  const canMoveDown = myIdx !== -1 && myIdx < siblingList.length - 1;
 
   const isCalendar = Boolean(item.calendar);
 
@@ -142,14 +163,22 @@ export const ZoomView: React.FC<ZoomViewProps> = ({
             type="text"
             className="zoom-title-input"
             value={title}
+            onFocus={() => setEditingTitle(true)}
             onChange={(e) => setTitle(e.target.value)}
             onKeyDown={(e) => {
+              if (e.key === 'Tab') {
+                e.preventDefault();
+                if (e.shiftKey && canOutdent) onOutdent(item.id);
+                else if (!e.shiftKey && canIndent) onIndent(item.id);
+                return;
+              }
               if (e.key === 'Enter' && e.shiftKey) {
                 e.preventDefault();
                 const cleaned = title.replace(/\r?\n/g, ' ').trim();
                 if (cleaned && cleaned !== item.title) {
                   onEditContent(item.id, { title: cleaned });
                 }
+                setEditingTitle(false);
                 setEditingDetails(true);
                 return;
               }
@@ -166,6 +195,7 @@ export const ZoomView: React.FC<ZoomViewProps> = ({
               if (cleaned && cleaned !== item.title) {
                 onEditContent(item.id, { title: cleaned });
               }
+              setEditingTitle(false);
             }}
           />
         )}
@@ -259,8 +289,7 @@ export const ZoomView: React.FC<ZoomViewProps> = ({
 
         {editingDetails && !isCalendar ? (
           <div className="zoom-details-block">
-            <textarea
-              ref={detailsRef}
+            <AutoGrowTextarea
               className="zoom-details-editor"
               rows={2}
               autoFocus
@@ -308,6 +337,21 @@ export const ZoomView: React.FC<ZoomViewProps> = ({
           )
         )}
 
+        {(editingTitle || editingDetails) && !isCalendar && (
+          <div style={{ marginBottom: '10px' }}>
+            <EditToolbar
+              canOutdent={canOutdent}
+              canIndent={canIndent}
+              canMoveUp={canMoveUp}
+              canMoveDown={canMoveDown}
+              onOutdent={() => onOutdent(item.id)}
+              onIndent={() => onIndent(item.id)}
+              onMoveUp={() => onReorder(item.id, 'up')}
+              onMoveDown={() => onReorder(item.id, 'down')}
+            />
+          </div>
+        )}
+
         <div className="zoom-subitems">
           {subItems.map((sub) => (
             <OutlineRow
@@ -329,38 +373,24 @@ export const ZoomView: React.FC<ZoomViewProps> = ({
               onDelete={onDelete}
               dragState={dragState}
               onStartDrag={onStartDrag}
+              focusTitleId={focusTitleId}
+              onClearFocusTitle={onClearFocusTitle}
             />
           ))}
 
           {!isCalendar &&
             (addingSub ? (
-              <div className="inline-add-sub">
-                <input
-                  type="text"
-                  placeholder="Sub-item title..."
-                  value={newSub}
-                  autoFocus
-                  onChange={(e) => setNewSub(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && newSub.trim()) {
-                      onAddSubItem(item.id, newSub.trim());
-                      setNewSub('');
-                      setAddingSub(false);
-                    }
-                    if (e.key === 'Escape') {
-                      setNewSub('');
-                      setAddingSub(false);
-                    }
-                  }}
-                  onBlur={() => {
-                    if (newSub.trim()) {
-                      onAddSubItem(item.id, newSub.trim());
-                    }
-                    setNewSub('');
-                    setAddingSub(false);
-                  }}
-                />
-              </div>
+              <InlineCreateInput
+                placeholder="Sub-item title..."
+                canIndent={subItems.length > 0 && !subItems[subItems.length - 1]?.calendar}
+                canOutdent={true}
+                canMoveUp={subItems.length > 0}
+                onSubmit={(t, b, action) => {
+                  onAddSubItem(item.id, t, b, action);
+                  setAddingSub(false);
+                }}
+                onCancel={() => setAddingSub(false)}
+              />
             ) : (
               <button
                 type="button"

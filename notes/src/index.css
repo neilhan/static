@@ -415,6 +415,10 @@ button:disabled {
   flex-wrap: wrap;
 }
 
+.inline-create-block {
+  margin-top: 6px;
+}
+
 .add-plus-btn {
   margin-top: 6px;
   background: none;
