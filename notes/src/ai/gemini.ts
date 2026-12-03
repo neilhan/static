@@ -226,14 +226,50 @@ export const blobToBase64 = (blob: Blob): Promise<string> =>
     reader.readAsDataURL(blob);
   });
 
+export type ThinkingLevel = 'low' | 'medium' | 'high';
+
+const DEEP_KEYWORDS_RE =
+  /\b(plan|organize|summarize|prioritize|compare|schedule|analyze|review|suggest|recommend|why|how should)\b|整理|计划|总结|分析|安排|建议/i;
+
+export const chooseThinkingLevel = (
+  userText?: string,
+  forceDeep = false
+): ThinkingLevel => {
+  if (forceDeep) return 'high';
+  const text = (userText ?? '').trim();
+  if (text.length > 120 || DEEP_KEYWORDS_RE.test(text)) {
+    return 'medium';
+  }
+  return 'low';
+};
+
 const FALLBACK_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+const buildPayloadForModel = (
+  modelName: string,
+  thinkingLevel: ThinkingLevel,
+  basePayload: Record<string, unknown>
+): Record<string, unknown> => {
+  if (modelName.startsWith('gemini-4-') || modelName.startsWith('gemini-3.8-')) {
+    return {
+      ...basePayload,
+      generationConfig: {
+        thinkingConfig: {
+          thinkingLevel,
+        },
+      },
+    };
+  }
+  return basePayload;
+};
+
 const generateContentWithRetry = async (
   apiKey: string,
   primaryModel: string,
-  payload: unknown
+  thinkingLevel: ThinkingLevel,
+  payload: Record<string, unknown>
 ): Promise<Response> => {
   const candidates = Array.from(
     new Set([primaryModel, ...FALLBACK_MODELS])
@@ -249,11 +285,14 @@ const generateContentWithRetry = async (
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(buildPayloadForModel(candidateModel, thinkingLevel, payload)),
       });
       if (res.ok) return res;
       if (i === 0 || res.status !== 404) {
         lastRes = res;
+      }
+      if (res.status === 404) {
+        break; // try next fallback model immediately
       }
       if (res.status !== 503 && res.status !== 429) {
         if (i === 0) return res;
@@ -264,6 +303,39 @@ const generateContentWithRetry = async (
   return lastRes!;
 };
 
+export const fetchAvailableGeminiModels = async (
+  apiKey: string
+): Promise<Array<{ id: string; label: string }>> => {
+  if (!apiKey.trim()) {
+    throw new Error('Enter your Gemini API key first.');
+  }
+  const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey.trim())}`;
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`Failed to fetch models (${res.status})`);
+  }
+  const data = (await res.json()) as {
+    models?: Array<{
+      name?: string;
+      displayName?: string;
+      supportedGenerationMethods?: string[];
+    }>;
+  };
+  return (data.models ?? [])
+    .filter(
+      (m) =>
+        m.name?.startsWith('models/gemini-') &&
+        m.supportedGenerationMethods?.includes('generateContent') &&
+        !m.name.includes('embedding') &&
+        !m.name.includes('tts') &&
+        !m.name.includes('image')
+    )
+    .map((m) => {
+      const id = m.name!.replace(/^models\//, '');
+      return { id, label: m.displayName ? `${m.displayName} (${id})` : id };
+    });
+};
+
 export const runGeminiTurn = async (params: {
   apiKey: string;
   model: string;
@@ -271,6 +343,7 @@ export const runGeminiTurn = async (params: {
   history: GeminiContent[];
   userText?: string;
   audioBlob?: Blob;
+  forceDeep?: boolean;
   executor: GeminiToolExecutor;
 }): Promise<{ replyText: string; mutated: boolean; nextHistory: GeminiContent[] }> => {
   const { apiKey, model, todayStr, executor } = params;
@@ -318,8 +391,10 @@ export const runGeminiTurn = async (params: {
     'delete_item',
   ]);
 
+  const thinkingLevel = chooseThinkingLevel(params.userText, params.forceDeep);
+
   for (let step = 0; step < 6; step += 1) {
-    const res = await generateContentWithRetry(apiKey, model, {
+    const res = await generateContentWithRetry(apiKey, model, thinkingLevel, {
       systemInstruction,
       contents,
       tools: [{ functionDeclarations: TOOL_DECLARATIONS }],

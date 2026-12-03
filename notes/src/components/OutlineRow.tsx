@@ -352,9 +352,9 @@ export const OutlineRow: React.FC<OutlineRowProps> = ({
               canIndent={children.length > 0 && !children[children.length - 1]?.calendar}
               canOutdent={true}
               canMoveUp={children.length > 0}
-              onSubmit={(t, b, action) => {
+              onSubmit={(t, b, action, keepOpen) => {
                 onAddSubItem(item.id, t, b, action);
-                setAddingSub(false);
+                if (!keepOpen) setAddingSub(false);
               }}
               onCancel={() => setAddingSub(false)}
             />

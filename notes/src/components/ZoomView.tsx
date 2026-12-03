@@ -385,9 +385,9 @@ export const ZoomView: React.FC<ZoomViewProps> = ({
                 canIndent={subItems.length > 0 && !subItems[subItems.length - 1]?.calendar}
                 canOutdent={true}
                 canMoveUp={subItems.length > 0}
-                onSubmit={(t, b, action) => {
+                onSubmit={(t, b, action, keepOpen) => {
                   onAddSubItem(item.id, t, b, action);
-                  setAddingSub(false);
+                  if (!keepOpen) setAddingSub(false);
                 }}
                 onCancel={() => setAddingSub(false)}
               />

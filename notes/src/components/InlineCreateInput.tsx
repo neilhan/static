@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { AutoGrowTextarea } from './AutoGrowTextarea';
 import { EditToolbar } from './EditToolbar';
 
@@ -9,7 +9,12 @@ type InlineCreateInputProps = {
   canIndent?: boolean;
   canOutdent?: boolean;
   canMoveUp?: boolean;
-  onSubmit: (title: string, body?: string, action?: InlineCreateAction) => void;
+  onSubmit: (
+    title: string,
+    body?: string,
+    action?: InlineCreateAction,
+    keepOpen?: boolean
+  ) => void;
   onCancel: () => void;
 };
 
@@ -24,21 +29,31 @@ export const InlineCreateInput: React.FC<InlineCreateInputProps> = ({
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [showDetails, setShowDetails] = useState(false);
+  const titleRef = useRef<HTMLInputElement | null>(null);
 
   const hasTitle = title.trim().length > 0;
 
-  const commit = (action?: InlineCreateAction) => {
+  const commit = (action?: InlineCreateAction, keepOpen = false) => {
     const trimmed = title.trim();
     if (!trimmed) {
       onCancel();
       return;
     }
-    onSubmit(trimmed, body.trim() || undefined, action);
+    onSubmit(trimmed, body.trim() || undefined, action, keepOpen);
+    if (keepOpen) {
+      setTitle('');
+      setBody('');
+      setShowDetails(false);
+      requestAnimationFrame(() => {
+        titleRef.current?.focus();
+      });
+    }
   };
 
   return (
     <div className="inline-create-block">
       <input
+        ref={titleRef}
         type="text"
         className="inline-title-input"
         placeholder={placeholder}
@@ -49,8 +64,8 @@ export const InlineCreateInput: React.FC<InlineCreateInputProps> = ({
           if (e.key === 'Tab') {
             e.preventDefault();
             if (!hasTitle) return;
-            if (e.shiftKey && canOutdent) commit('outdent');
-            else if (!e.shiftKey && canIndent) commit('indent');
+            if (e.shiftKey && canOutdent) commit('outdent', false);
+            else if (!e.shiftKey && canIndent) commit('indent', false);
             return;
           }
           if (e.key === 'Enter' && e.shiftKey) {
@@ -60,14 +75,15 @@ export const InlineCreateInput: React.FC<InlineCreateInputProps> = ({
           }
           if (e.key === 'Enter') {
             e.preventDefault();
-            commit();
+            commit(undefined, true);
+            return;
           }
           if (e.key === 'Escape') {
             onCancel();
           }
         }}
         onBlur={() => {
-          if (!showDetails) commit();
+          if (!showDetails) commit(undefined, false);
         }}
       />
 
@@ -79,7 +95,7 @@ export const InlineCreateInput: React.FC<InlineCreateInputProps> = ({
           placeholder="Add details..."
           value={body}
           onChange={(e) => setBody(e.target.value)}
-          onBlur={() => commit()}
+          onBlur={() => commit(undefined, false)}
           onKeyDown={(e) => {
             if (e.key === 'Escape') onCancel();
           }}
@@ -91,9 +107,9 @@ export const InlineCreateInput: React.FC<InlineCreateInputProps> = ({
         canIndent={hasTitle && canIndent}
         canMoveUp={hasTitle && canMoveUp}
         canMoveDown={false}
-        onOutdent={() => commit('outdent')}
-        onIndent={() => commit('indent')}
-        onMoveUp={() => commit('up')}
+        onOutdent={() => commit('outdent', false)}
+        onIndent={() => commit('indent', false)}
+        onMoveUp={() => commit('up', false)}
         onMoveDown={() => {}}
       />
     </div>

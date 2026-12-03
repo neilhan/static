@@ -95,6 +95,7 @@ export default function App() {
   const itemsRef = useRef<JournalItem[]>(items);
   itemsRef.current = items;
   const mutationEpochRef = useRef<number>(0);
+  const dbWriteQueueRef = useRef<Promise<void>>(Promise.resolve());
   const undoStackRef = useRef<
     Array<{ items: JournalItem[]; pendingDeletes: string[] }>
   >([]);
@@ -157,15 +158,22 @@ export default function App() {
       }
       setItems(nextItems);
       itemsRef.current = nextItems;
-      await replaceAllItems(nextItems);
       if (newDeletes.length > 0) {
-        await addPendingDeletes(newDeletes);
         setPendingDeletes((prev) => {
           const next = Array.from(new Set([...prev, ...newDeletes]));
           pendingDeletesRef.current = next;
           return next;
         });
       }
+      dbWriteQueueRef.current = dbWriteQueueRef.current
+        .then(async () => {
+          await replaceAllItems(nextItems);
+          if (newDeletes.length > 0) {
+            await addPendingDeletes(newDeletes);
+          }
+        })
+        .catch(() => {});
+      await dbWriteQueueRef.current;
     },
     []
   );
@@ -418,6 +426,7 @@ export default function App() {
         }
       }
 
+      const syncEpoch = mutationEpochRef.current;
       let currentItems = itemsRef.current;
       let currentMeta = metaRef.current;
       let allDeletes = [...pendingDeletesRef.current];
@@ -457,6 +466,11 @@ export default function App() {
         } catch (err) {
           calErr = err instanceof Error ? err.message : 'Calendar sync failed';
         }
+      }
+
+      if (mutationEpochRef.current !== syncEpoch) {
+        setSyncStatus('Local edits in progress — sync skipped');
+        return;
       }
 
       await persistItems(currentItems, allDeletes, false);
@@ -896,9 +910,9 @@ export default function App() {
             placeholder={`New item in ${containerDisplayLabel(container)}…`}
             canIndent={groupItems.length > 0 && !groupItems[groupItems.length - 1]?.calendar}
             canMoveUp={groupItems.length > 0}
-            onSubmit={(t, b, action) => {
+            onSubmit={(t, b, action, keepOpen) => {
               handleCreate(container, t, null, b, undefined, action);
-              setAddingFor(null);
+              if (!keepOpen) setAddingFor(null);
             }}
             onCancel={() => setAddingFor(null)}
           />
@@ -1229,9 +1243,9 @@ export default function App() {
                     placeholder="New item…"
                     canIndent={dayRoots.length > 0 && !dayRoots[dayRoots.length - 1]?.calendar}
                     canMoveUp={dayRoots.length > 0}
-                    onSubmit={(t, b, action) => {
+                    onSubmit={(t, b, action, keepOpen) => {
                       handleCreate({ kind: 'day', key: selectedDay }, t, null, b, undefined, action);
-                      setAddingFor(null);
+                      if (!keepOpen) setAddingFor(null);
                     }}
                     onCancel={() => setAddingFor(null)}
                   />
@@ -1383,9 +1397,9 @@ export default function App() {
                     placeholder="New note…"
                     canIndent={notesRoots.length > 0 && !notesRoots[notesRoots.length - 1]?.calendar}
                     canMoveUp={notesRoots.length > 0}
-                    onSubmit={(t, b, action) => {
+                    onSubmit={(t, b, action, keepOpen) => {
                       handleCreate({ kind: 'notes', key: 'notes' }, t, null, b, undefined, action);
-                      setAddingFor(null);
+                      if (!keepOpen) setAddingFor(null);
                     }}
                     onCancel={() => setAddingFor(null)}
                   />

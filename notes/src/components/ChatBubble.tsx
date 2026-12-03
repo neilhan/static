@@ -42,6 +42,7 @@ export const ChatBubble: React.FC<ChatBubbleProps> = ({
   const [input, setInput] = useState('');
   const [pending, setPending] = useState(false);
   const [speakReplies, setSpeakReplies] = useState(true);
+  const [deepThink, setDeepThink] = useState(false);
   const [recording, setRecording] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -83,6 +84,7 @@ export const ChatBubble: React.FC<ChatBubbleProps> = ({
         history: geminiHistoryRef.current,
         userText: opts.text,
         audioBlob: opts.audioBlob,
+        forceDeep: deepThink,
         executor,
       });
       geminiHistoryRef.current = res.nextHistory;
@@ -151,6 +153,14 @@ export const ChatBubble: React.FC<ChatBubbleProps> = ({
           <div className="chat-header">
             <span title={`Model: ${model}`}>Gemini Assistant</span>
             <div className="chat-header-actions">
+              <button
+                type="button"
+                className={`btn-sm ${deepThink ? 'active-pill' : 'btn-ghost'}`}
+                onClick={() => setDeepThink((v) => !v)}
+                title={deepThink ? 'Deep thinking ON (high)' : 'Auto thinking (fast by default)'}
+              >
+                🧠
+              </button>
               <button
                 type="button"
                 className={`btn-sm ${speakReplies ? 'active-pill' : 'btn-ghost'}`}

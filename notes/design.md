@@ -122,7 +122,7 @@ All sync runs directly against `https://api.github.com/repos/{owner}/{repo}` (co
 
 Implemented after the core offline `IndexedDB` store, GitHub sync, UI views, and calendar sync are working.
 
-- **Direct REST call:** Browser calls `generativelanguage.googleapis.com` (`generateContent`) using the user's stored Gemini API key and selected model (preset dropdown: `gemini-4-hydrogen` default, `gemini-4-argon`, `gemini-3.8-flash`, `gemini-3.5-flash-lite`, or custom model ID; retries `503`/`429` and falls back to `gemini-3.8-flash` / `gemini-3.5-flash-lite`).
+- **Direct REST call:** Browser calls `generativelanguage.googleapis.com` (`generateContent`) using the user's stored Gemini API key and selected model (preset dropdown: `gemini-4-hydrogen`, `gemini-4-argon`, `gemini-3.8-flash`, `gemini-3.5-flash-lite`, custom model ID, or live `↻ Check available` fetch from `/v1beta/models`). Uses adaptive `thinkingLevel` (`low` for quick commands, `medium` for longer/planning prompts, or `high` via the `🧠` chat header toggle), retries `503`/`429`, and falls back to `gemini-3.8-flash` / `gemini-3.5-flash-lite` on `503`/`429`/`404`.
 - **Text & Voice input in one chat box:**
   - **Text:** Multiline input (`Enter` sends, `Shift+Enter` newline).
   - **Voice (tap-to-talk mic button):** Record audio via `MediaRecorder` (`audio/mp4` on iOS Safari, `audio/webm` on Chrome/desktop) and send the audio clip directly as multimodal input to `generateContent`. Avoids `webkitSpeechRecognition` quirks in iPhone standalone PWAs and handles mixed English + Chinese natively without a separate transcription step.

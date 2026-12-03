@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { fetchAvailableGeminiModels } from '../ai/gemini';
 import { AppSettings } from '../core/types';
 
 const GEMINI_MODEL_PRESETS = [
@@ -29,7 +30,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
 }) => {
   const [draft, setDraft] = useState<AppSettings>(settings);
-  const isPreset = GEMINI_MODEL_PRESETS.some((m) => m.id === draft.geminiModel);
+  const [models, setModels] = useState(GEMINI_MODEL_PRESETS);
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [modelsMsg, setModelsMsg] = useState<string | null>(null);
+  const isPreset = models.some((m) => m.id === draft.geminiModel);
   const [useCustomModel, setUseCustomModel] = useState<boolean>(!isPreset);
 
   return (
@@ -107,7 +111,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </label>
 
           <label className="field">
-            <span>Gemini Model</span>
+            <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>Gemini Model</span>
+              <button
+                type="button"
+                className="btn-sm btn-ghost"
+                disabled={loadingModels || !draft.geminiApiKey.trim()}
+                onClick={() => {
+                  setLoadingModels(true);
+                  setModelsMsg(null);
+                  void fetchAvailableGeminiModels(draft.geminiApiKey)
+                    .then((fetched) => {
+                      if (fetched.length > 0) {
+                        setModels(fetched);
+                        setUseCustomModel(false);
+                        if (!fetched.some((m) => m.id === draft.geminiModel)) {
+                          setDraft((d) => ({ ...d, geminiModel: fetched[0].id }));
+                        }
+                        setModelsMsg(`Loaded ${fetched.length} models`);
+                      } else {
+                        setModelsMsg('No models returned');
+                      }
+                    })
+                    .catch((err) => {
+                      setModelsMsg(err instanceof Error ? err.message : 'Failed');
+                    })
+                    .finally(() => setLoadingModels(false));
+                }}
+              >
+                {loadingModels ? 'Loading…' : '↻ Check available'}
+              </button>
+            </span>
             <select
               value={useCustomModel ? '__custom__' : draft.geminiModel}
               onChange={(e) => {
@@ -119,13 +153,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 }
               }}
             >
-              {GEMINI_MODEL_PRESETS.map((m) => (
+              {models.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.label}
                 </option>
               ))}
               <option value="__custom__">Custom model ID…</option>
             </select>
+            {modelsMsg && <span style={{ fontSize: '0.75rem' }}>{modelsMsg}</span>}
             {useCustomModel && (
               <input
                 type="text"
