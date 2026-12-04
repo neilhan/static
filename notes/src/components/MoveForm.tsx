@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
+import { addMonthsClamped } from '../core/tree';
 import { ContainerKind, ContainerRef } from '../core/types';
+import { addDays } from '../state/journalActions';
 
 type MoveFormProps = {
   currentContainer: ContainerRef;
@@ -73,8 +75,58 @@ export const MoveForm: React.FC<MoveFormProps> = ({
     targetContainer.kind === currentContainer.kind &&
     targetContainer.key === currentContainer.key;
 
+  const baseDay =
+    currentContainer.kind === 'day' && currentContainer.key > todayStr
+      ? currentContainer.key
+      : todayStr;
+  const isAlreadyToday =
+    !isNested &&
+    currentContainer.kind === 'day' &&
+    currentContainer.key === todayStr;
+
+  const quickTargets: Array<{ label: string; target: ContainerRef }> = [
+    ...(!isAlreadyToday
+      ? [{ label: 'Today', target: { kind: 'day' as const, key: todayStr } }]
+      : []),
+    { label: 'Next Day', target: { kind: 'day', key: addDays(baseDay, 1) } },
+    {
+      label: 'Next Week',
+      target: {
+        kind: 'week',
+        key: `week-${addDays(getMondayOfDate(todayStr), 7)}`,
+      },
+    },
+    {
+      label: 'Next Month',
+      target: {
+        kind: 'month',
+        key: addMonthsClamped(todayStr, 1).slice(0, 7),
+      },
+    },
+  ];
+
   return (
-    <div className="inline-move-bar">
+    <div className="move-form-wrap">
+      <div className="inline-move-bar">
+        {quickTargets.map((qt) => {
+          const isSame =
+            !isNested &&
+            qt.target.kind === currentContainer.kind &&
+            qt.target.key === currentContainer.key;
+          return (
+            <button
+              key={qt.label}
+              type="button"
+              className="btn-sm"
+              disabled={isSame}
+              onClick={() => onMove(qt.target)}
+            >
+              {qt.label}
+            </button>
+          );
+        })}
+      </div>
+      <div className="inline-move-bar">
       <select
         value={kind}
         onChange={(e) => setKind(e.target.value as ContainerKind)}
@@ -130,6 +182,7 @@ export const MoveForm: React.FC<MoveFormProps> = ({
       <button type="button" className="btn-sm btn-ghost" onClick={onCancel}>
         Cancel
       </button>
+      </div>
     </div>
   );
 };
