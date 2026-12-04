@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ContainerRef } from '../core/types';
 import { addDays } from '../state/journalActions';
 
@@ -90,9 +90,23 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
     onClose();
   };
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label="New Item"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
           <h2>New Item</h2>
           <button type="button" className="btn-sm btn-ghost" onClick={onClose}>

@@ -87,6 +87,13 @@ textarea {
   font-size: 0.9rem;
 }
 
+input[type="date"]::-webkit-calendar-picker-indicator,
+input[type="month"]::-webkit-calendar-picker-indicator,
+input[type="time"]::-webkit-calendar-picker-indicator {
+  filter: invert(0.82);
+  cursor: pointer;
+}
+
 .btn-sm,
 .btn-primary {
   background: var(--surface);
@@ -134,11 +141,21 @@ button:disabled {
   font-size: 0.85rem;
 }
 
+.setup-banner button,
+.conflict-banner button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.day-header-row {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .day-nav {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 10px;
 }
 
 .group-section,
@@ -628,38 +645,58 @@ button:disabled {
   font-size: 0.82rem;
 }
 
-.jump-chips {
+.jump-dock {
   position: fixed;
-  right: 16px;
-  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 58px);
+  right: 74px;
+  bottom: max(18px, env(safe-area-inset-bottom));
   z-index: 35;
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
-}
-
-.jump-chip {
-  background: var(--surface);
-  color: var(--text);
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  background: rgba(30, 41, 59, 0.92);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border: 1px solid var(--border);
   border-radius: 999px;
-  padding: 6px 12px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+.jump-dock-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  min-width: 34px;
+  padding: 0 10px;
+  background: transparent;
+  color: var(--text);
+  border: none;
+  border-radius: 999px;
   font: inherit;
   font-size: 0.82rem;
+  font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  transition: background 0.12s ease, color 0.12s ease;
 }
 
-.jump-chip:hover:not(:disabled) {
-  border-color: var(--accent);
+.jump-dock-btn:hover {
+  background: rgba(148, 163, 184, 0.16);
 }
 
-.jump-chip-add {
+.jump-dock-add {
+  width: 34px;
+  padding: 0;
   background: var(--accent);
   color: #0f172a;
-  border-color: var(--accent);
-  font-weight: 600;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.jump-dock-add:hover {
+  background: var(--accent);
+  filter: brightness(1.08);
 }
 
 .undo-fab {
@@ -916,6 +953,50 @@ button:disabled {
 }
 
 @media (max-width: 600px) {
+  .top-controls {
+    width: 100%;
+  }
+
+  .jump-dock {
+    right: 70px;
+    padding: 3px;
+  }
+
+  .jump-dock-btn {
+    height: 32px;
+    min-width: 30px;
+    padding: 0 8px;
+    font-size: 0.78rem;
+  }
+
+  .jump-dock-add {
+    width: 32px;
+    padding: 0;
+  }
+
+  .undo-fab {
+    bottom: calc(max(16px, env(safe-area-inset-bottom)) + 58px);
+  }
+
+  .search-input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .bullet-btn {
+    width: 28px;
+    height: 28px;
+  }
+
+  .icon-btn {
+    min-width: 32px;
+    min-height: 32px;
+  }
+
+  .drag-grip {
+    padding: 4px 4px 4px 0;
+  }
+
   .modal-overlay {
     align-items: flex-end;
     padding: env(safe-area-inset-top) 0 0;

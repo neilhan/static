@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { fetchAvailableGeminiModels } from '../ai/gemini';
 import { AppSettings } from '../core/types';
 
@@ -36,9 +36,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const isPreset = models.some((m) => m.id === draft.geminiModel);
   const [useCustomModel, setUseCustomModel] = useState<boolean>(!isPreset);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Settings"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
           <h2>Settings</h2>
           <button type="button" className="btn-sm btn-ghost" onClick={onClose}>

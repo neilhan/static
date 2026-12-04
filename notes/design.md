@@ -158,12 +158,12 @@ Implemented after the core offline `IndexedDB` store, GitHub sync, UI views, and
 ### Main Page (List View)
 - **Header:** App title, `Online`/`Offline` + unsynced count badge, Search input, `✓ Done` toggle, and **Settings** button.
 - **Overdue:** Collapsible section (`▸ Overdue (N)`, collapsed by default) for past-dated open non-calendar items whose period end date is before today (current week, month, and year items are not overdue), with bulk **Mark all done** / **Archive all** and per-row **Today** / **✓** actions.
-- **Today / Selected Day:** Collapsible section (`▾ Today · YYYY-MM-DD ddd (N)`) with `‹` / `Today` / `›` / date picker navigation, root outline rows, and a `+` button at the bottom to add an item to that day.
+- **Today / Selected Day:** Collapsible section (`▾ Today · YYYY-MM-DD ddd (N)`) with inline `‹` / `Today` / `›` / date picker navigation, root outline rows, and a `+` button at the bottom to add an item to that day.
 - **Upcoming:** Collapsible section (`▾ Upcoming (N)`) showing current week/month/year plans first after Today and keeping the current and next calendar month open (`YYYY-MM-DD ddd` with 3-letter weekday) so no month is split in half. Items beyond next month are collapsed by default: grouped by month (`▸ YYYY-MM`) for the current year, and by year then month (`▸ YYYY` → `▸ YYYY-MM`) for future years. Each group header has a compact `+` button (and **Open day** for day groups).
 - **Notes:** Collapsible section (`▾ Notes (N)`) for undated notes, with a `+` button at the bottom.
 - **Archived:** Collapsible section (`▸ Archived (N)`, collapsed by default) with per-row **Unarchive**.
-- **Floating Bottom-Right Controls:**
-  - **Vertical Chips** (above chat): `+` (opens Quick Add), `办点事儿` (expands & scrolls to Today), `Notes` (expands & scrolls to Notes; disabled if no open Notes), `🔍` (scrolls to & focuses Search).
+- **Floating Bottom Controls:**
+  - **Compact Bottom Dock** (horizontal pill bar to the left of `✦`): `↑` (scroll to top), `Today` (expands & scrolls to Today), `Notes` (expands & scrolls to Notes), `↓` (scroll to bottom / Sync bar), `🔍` (scrolls to & focuses Search; also bound to `/` on desktop), and `+` (opens Quick Add).
   - **Gemini Chat (`✦`):** Floating panel for text/voice queries and local edits with **Undo**.
 
 ### Zoom View (Item Detail Page)
@@ -175,8 +175,8 @@ Implemented after the core offline `IndexedDB` store, GitHub sync, UI views, and
 ### Components & Modals
 - **`OutlineRow`:** Drag grip `⋮⋮` (pointer-based, works on touch & desktop) to drag-to-sort (`before`/`after` line indicator) or drag-to-nest (`inside` highlight) across lists; circled bullet = has sub-items, plain dot = leaf (clicking bullet zooms in); `▸`/`▾` collapse toggle beside `⋯`; tap anywhere on the title line or details preview for inline edit without leaving the current view (`Enter` on title saves, `Shift+Enter` saves and opens inline auto-grow details editor, `Tab` / `Shift+Tab` indents/outdents, plus a floating icon toolbar under the text box with `⇤` Outdent, `⇥` Indent, `↑` Move up, `↓` Move down); 3-line clamped details preview; `⋯` menu (closes on outside click/touch or `Escape`) with `✓ Done`/Reopen, `+ Add sub-item`, Move up/down, `→| Indent`, `|← Outdent`, `Move…`, Archive/Unarchive, and two-tap `Delete`. Calendar items are read-only with a clickable `📅` link.
 - **`MoveForm`:** Shared inline move bar in `OutlineRow` and `ZoomView` with 1-tap **Today**, **Next Day**, **Next Week**, **Next Month** shortcuts plus custom **Day**, **Week** (snaps to Monday), **Month**, **Year**, and **Notes** pickers.
-- **`QuickAddModal`:** Mobile-friendly bottom sheet opened from the `+` chip — Title + `Shift+Enter` Details textarea, **When** (`Today`, `Tomorrow`, `Day`, `Week`, `Month`, `Year`, `Notes`), and optional **Time**.
-- **`SettingsModal`:** Mobile bottom-sheet (`≤ 600px`, sticky header/footer, scrollable body, `16px` mobile inputs) with **GitHub Sync** (owner, repo, PAT, auto-sync) and **Time & Integrations** (Time Zone, Gemini API key & model dropdown, Google OAuth Client ID).
+- **`QuickAddModal`:** Mobile-friendly bottom sheet opened from the `+` button (`Escape` to close, `role="dialog"`) — Title + `Shift+Enter` Details textarea, **When** (`Today`, `Tomorrow`, `Day`, `Week`, `Month`, `Year`, `Notes`), and optional **Time**.
+- **`SettingsModal`:** Mobile bottom-sheet (`≤ 600px`, sticky header/footer, scrollable body, `16px` mobile inputs, `Escape` to close, `role="dialog"`) with **GitHub Sync** (owner, repo, PAT, auto-sync) and **Time & Integrations** (Time Zone, Gemini API key & model dropdown, Google OAuth Client ID).
 
 ---
 

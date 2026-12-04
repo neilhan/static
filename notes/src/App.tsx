@@ -115,6 +115,31 @@ export default function App() {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (settingsOpen || quickAddOpen) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      searchInputRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+      searchInputRef.current?.focus();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [settingsOpen, quickAddOpen]);
+
+  useEffect(() => {
     const onOnline = () => setIsOnline(true);
     const onOffline = () => setIsOnline(false);
     window.addEventListener('online', onOnline);
@@ -950,11 +975,6 @@ export default function App() {
     [items, selectedDay, meta.showDone]
   );
 
-  const hasOpenNotes = useMemo(
-    () => items.some((i) => i.container.kind === 'notes' && i.status === 'open'),
-    [items]
-  );
-
   const activeZoomId = zoomStack[zoomStack.length - 1] ?? null;
   const activeZoomItem = activeZoomId
     ? items.find((i) => i.id === activeZoomId) ?? null
@@ -1169,7 +1189,7 @@ export default function App() {
           )}
 
           <section ref={datedSectionRef} className="day-section">
-            <div className="section-header-row">
+            <div className="section-header-row day-header-row">
               <button
                 type="button"
                 className="collapse-header"
@@ -1177,37 +1197,39 @@ export default function App() {
               >
                 {dayOpen ? '▾' : '▸'} {selectedDay === todayStr ? `Today · ${formatDateWithWeekday(selectedDay)}` : formatDateWithWeekday(selectedDay)} ({dayRoots.length})
               </button>
+              <div className="day-nav">
+                <button
+                  type="button"
+                  className="btn-sm"
+                  aria-label="Previous day"
+                  onClick={() => setSelectedDay(addDays(selectedDay, -1))}
+                >
+                  ‹
+                </button>
+                <button
+                  type="button"
+                  className="btn-sm"
+                  onClick={() => setSelectedDay(todayStr)}
+                >
+                  Today
+                </button>
+                <button
+                  type="button"
+                  className="btn-sm"
+                  aria-label="Next day"
+                  onClick={() => setSelectedDay(addDays(selectedDay, 1))}
+                >
+                  ›
+                </button>
+                <input
+                  type="date"
+                  value={selectedDay}
+                  onChange={(e) => e.target.value && setSelectedDay(e.target.value)}
+                />
+              </div>
             </div>
             {dayOpen && (
               <>
-                <div className="day-nav">
-                  <button
-                    type="button"
-                    className="btn-sm"
-                    onClick={() => setSelectedDay(addDays(selectedDay, -1))}
-                  >
-                    ‹
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-sm"
-                    onClick={() => setSelectedDay(todayStr)}
-                  >
-                    Today
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-sm"
-                    onClick={() => setSelectedDay(addDays(selectedDay, 1))}
-                  >
-                    ›
-                  </button>
-                  <input
-                    type="date"
-                    value={selectedDay}
-                    onChange={(e) => e.target.value && setSelectedDay(e.target.value)}
-                  />
-                </div>
 
                 {dayRoots.map((item) => (
                   <OutlineRow
@@ -1515,18 +1537,20 @@ export default function App() {
       </footer>
 
       {!activeZoomItem && (
-        <nav className="jump-chips" aria-label="Jump navigation">
+        <nav className="jump-dock" aria-label="Quick jump navigation">
           <button
             type="button"
-            className="jump-chip jump-chip-add"
-            aria-label="Quick add item"
-            onClick={() => setQuickAddOpen(true)}
+            className="jump-dock-btn"
+            aria-label="Scroll to top"
+            title="Top"
+            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
           >
-            +
+            ↑
           </button>
           <button
             type="button"
-            className="jump-chip"
+            className="jump-dock-btn"
+            title="Jump to Today"
             onClick={() => {
               if (searchQuery) setSearchQuery('');
               setDayOpen(true);
@@ -1538,12 +1562,12 @@ export default function App() {
               }, 0);
             }}
           >
-            办点事儿
+            Today
           </button>
           <button
             type="button"
-            className="jump-chip"
-            disabled={!hasOpenNotes}
+            className="jump-dock-btn"
+            title="Jump to Notes"
             onClick={() => {
               if (searchQuery) setSearchQuery('');
               setNotesOpen(true);
@@ -1559,8 +1583,23 @@ export default function App() {
           </button>
           <button
             type="button"
-            className="jump-chip"
-            aria-label="Jump to search"
+            className="jump-dock-btn"
+            aria-label="Scroll to bottom"
+            title="Bottom"
+            onClick={() =>
+              window.scrollTo({
+                top: document.documentElement.scrollHeight,
+                behavior: 'smooth',
+              })
+            }
+          >
+            ↓
+          </button>
+          <button
+            type="button"
+            className="jump-dock-btn"
+            aria-label="Find"
+            title="Find (/)"
             onClick={() => {
               searchInputRef.current?.scrollIntoView({
                 behavior: 'smooth',
@@ -1570,6 +1609,15 @@ export default function App() {
             }}
           >
             🔍
+          </button>
+          <button
+            type="button"
+            className="jump-dock-btn jump-dock-add"
+            aria-label="Quick add item"
+            title="Quick add"
+            onClick={() => setQuickAddOpen(true)}
+          >
+            +
           </button>
         </nav>
       )}
