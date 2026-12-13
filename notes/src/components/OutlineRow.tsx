@@ -16,6 +16,7 @@ type OutlineRowProps = {
   item: JournalItem;
   allItems: JournalItem[];
   showDone: boolean;
+  visibleDoneIds?: Set<string>;
   depth?: number;
   todayStr: string;
   onZoom: (id: string) => void;
@@ -32,7 +33,7 @@ type OutlineRowProps = {
   onReorder: (id: string, direction: 'up' | 'down') => void;
   onIndent?: (id: string) => void;
   onOutdent?: (id: string) => void;
-  onMove: (id: string, target: ContainerRef) => void;
+  onMove: (id: string, target: ContainerRef, targetParentId?: string | null) => void;
   onDelete: (id: string) => void;
   dragState?: DragHoverState | null;
   onStartDrag?: (id: string) => void;
@@ -64,6 +65,7 @@ export const OutlineRow: React.FC<OutlineRowProps> = ({
   item,
   allItems,
   showDone,
+  visibleDoneIds,
   depth = 0,
   todayStr,
   onZoom,
@@ -134,7 +136,7 @@ export const OutlineRow: React.FC<OutlineRowProps> = ({
       (c) =>
         c.parentId === item.id &&
         c.status !== 'archived' &&
-        (showDone || c.status !== 'done')
+        (showDone || c.status !== 'done' || Boolean(visibleDoneIds?.has(c.id)))
     )
     .sort((a, b) => a.order - b.order);
 
@@ -149,7 +151,7 @@ export const OutlineRow: React.FC<OutlineRowProps> = ({
         s.container.kind === item.container.kind &&
         s.container.key === item.container.key &&
         s.status !== 'archived' &&
-        (showDone || s.status !== 'done')
+        (showDone || s.status !== 'done' || Boolean(visibleDoneIds?.has(s.id)))
     )
     .sort((a, b) => a.order - b.order);
   const myIdx = siblingList.findIndex((s) => s.id === item.id);
@@ -335,11 +337,13 @@ export const OutlineRow: React.FC<OutlineRowProps> = ({
 
           {moveOpen && (
             <MoveForm
+              itemId={item.id}
               currentContainer={item.container}
-              isNested={item.parentId !== null}
+              currentParentId={item.parentId}
+              allItems={allItems}
               todayStr={todayStr}
-              onMove={(target) => {
-                onMove(item.id, target);
+              onMove={(target, targetParentId) => {
+                onMove(item.id, target, targetParentId ?? null);
                 setMoveOpen(false);
               }}
               onCancel={() => setMoveOpen(false)}
@@ -495,6 +499,7 @@ export const OutlineRow: React.FC<OutlineRowProps> = ({
             item={child}
             allItems={allItems}
             showDone={showDone}
+            visibleDoneIds={visibleDoneIds}
             depth={depth + 1}
             todayStr={todayStr}
             onZoom={onZoom}

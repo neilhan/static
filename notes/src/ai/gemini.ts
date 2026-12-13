@@ -1,4 +1,4 @@
-import { containerToEndDate } from '../core/tree';
+import { containerToEndDate, hasInactiveAncestor } from '../core/tree';
 import { ContainerRef, ItemStatus, JournalItem } from '../core/types';
 
 export type GeminiToolExecutor = {
@@ -479,14 +479,18 @@ export const createExecutorFromItems = (
     getItems()
       .filter((i) => i.status !== 'archived' && i.container.kind === 'day' && i.container.key === date)
       .sort((a, b) => a.order - b.order),
-  listOverdue: () =>
-    getItems().filter(
+  listOverdue: () => {
+    const all = getItems();
+    const byId = new Map(all.map((i) => [i.id, i]));
+    return all.filter(
       (i) =>
         i.status === 'open' &&
         !i.calendar &&
         i.container.kind !== 'notes' &&
-        containerToEndDate(i.container) < todayStr
-    ),
+        containerToEndDate(i.container) < todayStr &&
+        !hasInactiveAncestor(i, byId)
+    );
+  },
   listNotes: () =>
     getItems()
       .filter((i) => i.status !== 'archived' && i.container.kind === 'notes')

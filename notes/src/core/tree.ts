@@ -198,6 +198,22 @@ export const collectSubtreeIds = (
   return ids;
 };
 
+export const hasInactiveAncestor = (
+  item: JournalItem,
+  byId: Map<string, JournalItem>
+): boolean => {
+  let curId = item.parentId;
+  let guard = 0;
+  while (curId && guard < 12) {
+    const parent = byId.get(curId);
+    if (!parent) break;
+    if (parent.status === 'done' || parent.status === 'archived') return true;
+    curId = parent.parentId;
+    guard += 1;
+  }
+  return false;
+};
+
 export const moveSubtreePaths = (
   items: JournalItem[],
   rootId: string,

@@ -13,6 +13,7 @@ import {
   containerToEndDate,
   containerToSortDate,
   formatDateWithWeekday,
+  hasInactiveAncestor,
   resolveTreeParents,
 } from './core/tree';
 import {
@@ -72,6 +73,9 @@ export default function App() {
   const [zoomStack, setZoomStack] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [overdueOpen, setOverdueOpen] = useState(false);
+  const [sessionDoneOverdueIds, setSessionDoneOverdueIds] = useState<Set<string>>(
+    () => new Set()
+  );
   const [dayOpen, setDayOpen] = useState(true);
   const [upcomingOpen, setUpcomingOpen] = useState(true);
   const [expandedBuckets, setExpandedBuckets] = useState<Record<string, boolean>>({});
@@ -291,12 +295,16 @@ export default function App() {
     void persistItems(setItemStatus(itemsRef.current, id, status));
   };
 
-  const handleMove = (id: string, target: ContainerRef) => {
+  const handleMove = (
+    id: string,
+    target: ContainerRef,
+    targetParentId: string | null = null
+  ) => {
     const { items: nextItems, deletedPaths } = moveJournalItem(
       itemsRef.current,
       id,
       target,
-      null
+      targetParentId
     );
     void persistItems(nextItems, deletedPaths);
   };
@@ -770,22 +778,107 @@ export default function App() {
     };
   }, [loaded, isOnline, settings, dirtyCount, meta.conflicts.length, maybeAutoPushNow]);
 
-  const overdueItems = useMemo(
-    () =>
-      items
-        .filter(
-          (i) =>
-            i.status === 'open' &&
-            !i.calendar &&
-            i.container.kind !== 'notes' &&
-            containerToEndDate(i.container) < todayStr
+  const tomorrowStr = useMemo(() => addDays(todayStr, 1), [todayStr]);
+
+  const overdueItems = useMemo(() => {
+    const byId = new Map(items.map((i) => [i.id, i]));
+    return items
+      .filter(
+        (i) =>
+          i.status === 'open' &&
+          !i.calendar &&
+          i.container.kind !== 'notes' &&
+          containerToEndDate(i.container) < todayStr &&
+          !hasInactiveAncestor(i, byId)
+      )
+      .sort((a, b) =>
+        containerToSortDate(b.container).localeCompare(
+          containerToSortDate(a.container)
         )
-        .sort((a, b) =>
-          containerToSortDate(a.container).localeCompare(
-            containerToSortDate(b.container)
-          )
-        ),
-    [items, todayStr]
+      );
+  }, [items, todayStr]);
+
+  const { overdueRootIds, openOverdueRootIds, overdueContainers } = useMemo(() => {
+    const byId = new Map(items.map((i) => [i.id, i]));
+    const openRoots = new Set<string>();
+    const rootIds = new Set<string>();
+    const containerMap = new Map<string, ContainerRef>();
+
+    const findRoot = (item: JournalItem): JournalItem | undefined => {
+      let cur: JournalItem | undefined = item;
+      let guard = 0;
+      while (cur && cur.parentId && guard < 12) {
+        const parent = byId.get(cur.parentId);
+        if (!parent || parent.status === 'archived') break;
+        cur = parent;
+        guard += 1;
+      }
+      return cur && !cur.calendar ? cur : undefined;
+    };
+
+    for (const o of overdueItems) {
+      const root = findRoot(o);
+      if (root) {
+        openRoots.add(root.id);
+        rootIds.add(root.id);
+        containerMap.set(`${root.container.kind}:${root.container.key}`, root.container);
+      }
+    }
+
+    if (overdueOpen && sessionDoneOverdueIds.size > 0) {
+      for (const i of items) {
+        if (
+          sessionDoneOverdueIds.has(i.id) &&
+          i.status === 'done' &&
+          !i.calendar &&
+          i.container.kind !== 'notes' &&
+          containerToEndDate(i.container) < todayStr
+        ) {
+          const root = findRoot(i);
+          if (root) {
+            rootIds.add(root.id);
+            containerMap.set(
+              `${root.container.kind}:${root.container.key}`,
+              root.container
+            );
+          }
+        }
+      }
+    }
+
+    const containers = Array.from(containerMap.values()).sort((a, b) =>
+      containerToSortDate(b).localeCompare(containerToSortDate(a))
+    );
+    return {
+      overdueRootIds: rootIds,
+      openOverdueRootIds: openRoots,
+      overdueContainers: containers,
+    };
+  }, [items, overdueItems, overdueOpen, sessionDoneOverdueIds, todayStr]);
+
+  const handleOverdueSetStatus = (id: string, status: ItemStatus) => {
+    handleSetStatus(id, status);
+    setSessionDoneOverdueIds((prev) => {
+      const next = new Set(prev);
+      if (status === 'done') next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+
+  const moveIdsToToday = useCallback(
+    (ids: string[]) => {
+      if (ids.length === 0) return;
+      let next = itemsRef.current;
+      const allDeleted: string[] = [];
+      for (const id of ids) {
+        const moved = moveJournalItem(next, id, { kind: 'day', key: todayStr }, null);
+        next = moved.items;
+        allDeleted.push(...moved.deletedPaths);
+      }
+      void persistItems(next, allDeleted);
+    },
+    [todayStr, persistItems]
   );
 
   const archivedItems = useMemo(
@@ -878,7 +971,12 @@ export default function App() {
     return (
       <div key={groupKey} className="group-section">
         <div className="group-header">
-          <h2>{containerDisplayLabel(container)}</h2>
+          <h2 className="group-title-row">
+            <span>{containerDisplayLabel(container)}</span>
+            {container.kind === 'day' && container.key === tomorrowStr && (
+              <span className="rel-day-badge">Tomorrow</span>
+            )}
+          </h2>
           <div className="bulk-actions">
             {container.kind === 'day' && (
               <button
@@ -1108,26 +1206,42 @@ export default function App() {
         </section>
       ) : (
         <main className="main-list">
-          {overdueItems.length > 0 && (
+          {(overdueItems.length > 0 ||
+            (overdueOpen && overdueContainers.length > 0)) && (
             <section className="overdue-section">
-              <div className="section-header-row">
+              <div className="section-header-row overdue-section-header">
                 <button
                   type="button"
-                  className="collapse-header"
-                  onClick={() => setOverdueOpen((v) => !v)}
+                  className="collapse-header overdue-collapse-header"
+                  onClick={() => {
+                    setOverdueOpen((prev) => {
+                      if (prev) setSessionDoneOverdueIds(new Set());
+                      return !prev;
+                    });
+                  }}
                 >
                   {overdueOpen ? '▾' : '▸'} Overdue ({overdueItems.length})
                 </button>
-                {overdueOpen && (
+                {overdueOpen && overdueItems.length > 0 && (
                   <div className="bulk-actions">
+                    <button
+                      type="button"
+                      className="btn-sm"
+                      onClick={() => moveIdsToToday(Array.from(openOverdueRootIds))}
+                    >
+                      Move all → Today
+                    </button>
                     <button
                       type="button"
                       className="btn-sm"
                       onClick={() => {
                         let next = itemsRef.current;
+                        const doneIds = new Set(sessionDoneOverdueIds);
                         for (const o of overdueItems) {
                           next = setItemStatus(next, o.id, 'done');
+                          doneIds.add(o.id);
                         }
+                        setSessionDoneOverdueIds(doneIds);
                         void persistItems(next);
                       }}
                     >
@@ -1151,48 +1265,96 @@ export default function App() {
               </div>
 
               {overdueOpen &&
-                overdueItems.map((item) => (
-                  <div key={item.id} className="overdue-row">
-                    <button
-                      type="button"
-                      className="overdue-title"
-                      onClick={() => setZoomStack([item.id])}
-                    >
-                      <span className="overdue-date">
-                        {item.container.kind === 'day'
-                          ? formatDateWithWeekday(item.container.key)
-                          : item.container.key}
-                      </span>
-                      <span>{item.title}</span>
-                    </button>
-                    <div className="overdue-pills">
-                      <button
-                        type="button"
-                        className="btn-sm"
-                        onClick={() =>
-                          handleMove(item.id, { kind: 'day', key: todayStr })
-                        }
-                      >
-                        Today
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-sm"
-                        onClick={() => handleSetStatus(item.id, 'done')}
-                      >
-                        ✓
-                      </button>
+                overdueContainers.map((container) => {
+                  const groupKey = `overdue:${container.kind}:${container.key}`;
+                  const groupItems = items
+                    .filter(
+                      (i) =>
+                        i.container.kind === container.kind &&
+                        i.container.key === container.key &&
+                        !i.parentId &&
+                        overdueRootIds.has(i.id)
+                    )
+                    .sort((a, b) => a.order - b.order);
+
+                  return (
+                    <div key={groupKey} className="overdue-group">
+                      <div className="group-header">
+                        <h2 className="overdue-group-title">
+                          {containerDisplayLabel(container)}
+                        </h2>
+                        <div className="bulk-actions">
+                          {groupItems.some((g) => openOverdueRootIds.has(g.id)) && (
+                            <button
+                              type="button"
+                              className="btn-sm btn-ghost"
+                              onClick={() =>
+                                moveIdsToToday(
+                                  groupItems
+                                    .filter((g) => openOverdueRootIds.has(g.id))
+                                    .map((g) => g.id)
+                                )
+                              }
+                            >
+                              → Today
+                            </button>
+                          )}
+                          {container.kind === 'day' && (
+                            <button
+                              type="button"
+                              className="btn-sm btn-ghost"
+                              onClick={() => setSelectedDay(container.key)}
+                            >
+                              Open day
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      {groupItems.map((item) => (
+                        <OutlineRow
+                          key={item.id}
+                          item={item}
+                          allItems={items}
+                          showDone={false}
+                          visibleDoneIds={sessionDoneOverdueIds}
+                          todayStr={todayStr}
+                          onZoom={(id) => setZoomStack([id])}
+                          onToggleCollapse={handleToggleCollapse}
+                          onEditTitle={(id, t) => handleEditContent(id, { title: t })}
+                          onEditDetails={(id, b) => handleEditContent(id, { body: b })}
+                          onSetStatus={handleOverdueSetStatus}
+                          onAddSubItem={(pid, t, b, action) =>
+                            handleCreate(container, t, pid, b, undefined, action)
+                          }
+                          onReorder={handleReorder}
+                          onIndent={handleIndent}
+                          onOutdent={handleOutdent}
+                          onMove={handleMove}
+                          onDelete={handleDelete}
+                          dragState={dragState}
+                          onStartDrag={(id) =>
+                            setDragState({ draggedId: id, overId: null, position: null })
+                          }
+                          focusTitleId={focusTitleId}
+                          onClearFocusTitle={() => setFocusTitleId(null)}
+                        />
+                      ))}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
             </section>
           )}
 
-          <section ref={datedSectionRef} className="day-section">
+          <section
+            ref={datedSectionRef}
+            className={`day-section ${
+              selectedDay === todayStr ? 'is-today' : 'is-other-day'
+            }`}
+          >
             <div className="section-header-row day-header-row">
               <button
                 type="button"
-                className="collapse-header"
+                className="collapse-header day-collapse-header"
                 onClick={() => setDayOpen((v) => !v)}
               >
                 {dayOpen ? '▾' : '▸'} {selectedDay === todayStr ? `Today · ${formatDateWithWeekday(selectedDay)}` : formatDateWithWeekday(selectedDay)} ({dayRoots.length})
@@ -1208,7 +1370,7 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  className="btn-sm"
+                  className={`btn-sm ${selectedDay !== todayStr ? 'btn-primary' : ''}`}
                   onClick={() => setSelectedDay(todayStr)}
                 >
                   Today
@@ -1285,7 +1447,7 @@ export default function App() {
           </section>
 
           {upcomingContainers.length > 0 && (
-            <section className="group-section">
+            <section className="group-section upcoming-section">
               <div className="section-header-row">
                 <button
                   type="button"

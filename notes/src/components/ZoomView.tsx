@@ -29,7 +29,7 @@ type ZoomViewProps = {
   onReorder: (id: string, direction: 'up' | 'down') => void;
   onIndent: (id: string) => void;
   onOutdent: (id: string) => void;
-  onMove: (id: string, target: ContainerRef) => void;
+  onMove: (id: string, target: ContainerRef, targetParentId?: string | null) => void;
   onDelete: (id: string) => void;
   dragState?: DragHoverState | null;
   onStartDrag?: (id: string) => void;
@@ -276,11 +276,13 @@ export const ZoomView: React.FC<ZoomViewProps> = ({
 
         {moveOpen && !isCalendar && (
           <MoveForm
+            itemId={item.id}
             currentContainer={item.container}
-            isNested={item.parentId !== null}
+            currentParentId={item.parentId}
+            allItems={allItems}
             todayStr={todayStr}
-            onMove={(target) => {
-              onMove(item.id, target);
+            onMove={(target, targetParentId) => {
+              onMove(item.id, target, targetParentId ?? null);
               setMoveOpen(false);
             }}
             onCancel={() => setMoveOpen(false)}
