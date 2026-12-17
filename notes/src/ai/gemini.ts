@@ -1,3 +1,4 @@
+import { scoreItemSearch, tokenizeQuery } from '../core/search';
 import { containerToEndDate, hasInactiveAncestor } from '../core/tree';
 import { ContainerRef, ItemStatus, JournalItem } from '../core/types';
 
@@ -467,13 +468,19 @@ export const createExecutorFromItems = (
   }
 ): GeminiToolExecutor => ({
   searchItems: (query) => {
-    const q = query.trim().toLowerCase();
-    if (!q) return [];
-    return getItems().filter(
-      (i) =>
-        i.status !== 'archived' &&
-        (i.title.toLowerCase().includes(q) || i.body.toLowerCase().includes(q))
-    );
+    const tokens = tokenizeQuery(query);
+    if (tokens.length === 0) return [];
+    const scored: Array<{ item: JournalItem; score: number }> = [];
+    for (const item of getItems()) {
+      if (item.status === 'archived') continue;
+      const score = scoreItemSearch(item, tokens, {
+        includeBody: true,
+        fullQuery: query,
+      });
+      if (score !== null) scored.push({ item, score });
+    }
+    scored.sort((a, b) => a.score - b.score);
+    return scored.map((s) => s.item);
   },
   listDay: (date) =>
     getItems()

@@ -34,6 +34,7 @@ type OutlineRowProps = {
   onIndent?: (id: string) => void;
   onOutdent?: (id: string) => void;
   onMove: (id: string, target: ContainerRef, targetParentId?: string | null) => void;
+  onDuplicate?: (id: string) => void;
   onDelete: (id: string) => void;
   dragState?: DragHoverState | null;
   onStartDrag?: (id: string) => void;
@@ -78,6 +79,7 @@ export const OutlineRow: React.FC<OutlineRowProps> = ({
   onIndent,
   onOutdent,
   onMove,
+  onDuplicate,
   onDelete,
   dragState,
   onStartDrag,
@@ -410,6 +412,17 @@ export const OutlineRow: React.FC<OutlineRowProps> = ({
                   >
                     + Add sub-item
                   </button>
+                  {onDuplicate && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onDuplicate(item.id);
+                        setMenuOpen(false);
+                      }}
+                    >
+                      ⧉ Duplicate
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -512,6 +525,7 @@ export const OutlineRow: React.FC<OutlineRowProps> = ({
             onIndent={onIndent}
             onOutdent={onOutdent}
             onMove={onMove}
+            onDuplicate={onDuplicate}
             onDelete={onDelete}
             dragState={dragState}
             onStartDrag={onStartDrag}

@@ -30,6 +30,7 @@ type ZoomViewProps = {
   onIndent: (id: string) => void;
   onOutdent: (id: string) => void;
   onMove: (id: string, target: ContainerRef, targetParentId?: string | null) => void;
+  onDuplicate: (id: string, zoomToCopy?: boolean) => void;
   onDelete: (id: string) => void;
   dragState?: DragHoverState | null;
   onStartDrag?: (id: string) => void;
@@ -52,6 +53,7 @@ export const ZoomView: React.FC<ZoomViewProps> = ({
   onIndent,
   onOutdent,
   onMove,
+  onDuplicate,
   onDelete,
   dragState,
   onStartDrag,
@@ -247,6 +249,13 @@ export const ZoomView: React.FC<ZoomViewProps> = ({
               <button
                 type="button"
                 className="btn-sm"
+                onClick={() => onDuplicate(item.id, true)}
+              >
+                Duplicate
+              </button>
+              <button
+                type="button"
+                className="btn-sm"
                 onClick={() =>
                   onSetStatus(
                     item.id,
@@ -372,6 +381,7 @@ export const ZoomView: React.FC<ZoomViewProps> = ({
               onIndent={onIndent}
               onOutdent={onOutdent}
               onMove={onMove}
+              onDuplicate={(id) => onDuplicate(id, false)}
               onDelete={onDelete}
               dragState={dragState}
               onStartDrag={onStartDrag}

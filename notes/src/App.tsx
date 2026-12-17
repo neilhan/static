@@ -7,6 +7,7 @@ import { QuickAddModal } from './components/QuickAddModal';
 import { SettingsModal } from './components/SettingsModal';
 import { ZoomView } from './components/ZoomView';
 import { reconcileCalendarEvents } from './core/calendar';
+import { scoreItemSearch, tokenizeQuery } from './core/search';
 import {
   addMonthsClamped,
   containerDisplayLabel,
@@ -29,6 +30,7 @@ import {
   deleteJournalSubtree,
   dropJournalItem,
   DropPosition,
+  duplicateJournalItem,
   getTodayDateStr,
   indentItem,
   moveJournalItem,
@@ -327,6 +329,21 @@ export default function App() {
     if (nextItems !== itemsRef.current) {
       setFocusTitleId(id);
       void persistItems(nextItems, deletedPaths);
+    }
+  };
+
+  const handleDuplicate = (id: string, zoomToCopy = false) => {
+    const { items: nextItems, created } = duplicateJournalItem(
+      itemsRef.current,
+      id,
+      settingsRef.current.timeZone
+    );
+    if (!created) return;
+    void persistItems(nextItems);
+    if (zoomToCopy) {
+      setZoomStack((prev) =>
+        prev.length > 0 ? [...prev.slice(0, -1), created.id] : [created.id]
+      );
     }
   };
 
@@ -887,13 +904,29 @@ export default function App() {
   );
 
   const searchResults = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = searchQuery.trim();
     if (q.length < 2) return [];
-    return items.filter(
-      (i) =>
-        i.status !== 'archived' &&
-        (i.title.toLowerCase().includes(q) || i.body.toLowerCase().includes(q))
+    const tokens = tokenizeQuery(q);
+    if (tokens.length === 0) return [];
+    const scored: Array<{ item: JournalItem; score: number }> = [];
+    for (const item of items) {
+      if (item.status === 'archived') continue;
+      const score = scoreItemSearch(item, tokens, {
+        includeBody: true,
+        fullQuery: q,
+      });
+      if (score !== null) {
+        scored.push({ item, score });
+      }
+    }
+    scored.sort(
+      (a, b) =>
+        a.score - b.score ||
+        containerToSortDate(b.item.container).localeCompare(
+          containerToSortDate(a.item.container)
+        )
     );
+    return scored.map((s) => s.item);
   }, [items, searchQuery]);
 
   const upcomingContainers = useMemo(() => {
@@ -1019,6 +1052,7 @@ export default function App() {
             onIndent={handleIndent}
             onOutdent={handleOutdent}
             onMove={handleMove}
+            onDuplicate={handleDuplicate}
             onDelete={handleDelete}
             dragState={dragState}
             onStartDrag={(id) =>
@@ -1176,6 +1210,7 @@ export default function App() {
           onIndent={handleIndent}
           onOutdent={handleOutdent}
           onMove={handleMove}
+          onDuplicate={handleDuplicate}
           onDelete={handleDelete}
           dragState={dragState}
           onStartDrag={(id) =>
@@ -1330,6 +1365,7 @@ export default function App() {
                           onIndent={handleIndent}
                           onOutdent={handleOutdent}
                           onMove={handleMove}
+                          onDuplicate={handleDuplicate}
                           onDelete={handleDelete}
                           dragState={dragState}
                           onStartDrag={(id) =>
@@ -1412,6 +1448,7 @@ export default function App() {
                     onIndent={handleIndent}
                     onOutdent={handleOutdent}
                     onMove={handleMove}
+                    onDuplicate={handleDuplicate}
                     onDelete={handleDelete}
                     dragState={dragState}
                     onStartDrag={(id) =>
@@ -1567,6 +1604,7 @@ export default function App() {
                     onIndent={handleIndent}
                     onOutdent={handleOutdent}
                     onMove={handleMove}
+                    onDuplicate={handleDuplicate}
                     onDelete={handleDelete}
                     dragState={dragState}
                     onStartDrag={(id) =>

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { scoreItemSearch, tokenizeQuery } from '../core/search';
 import {
   addMonthsClamped,
   collectSubtreeIds,
@@ -67,8 +68,8 @@ export const MoveForm: React.FC<MoveFormProps> = ({
   );
 
   const findMatches = useMemo(() => {
-    const q = findQuery.trim().toLowerCase();
-    if (!q) return [];
+    const tokens = tokenizeQuery(findQuery);
+    if (tokens.length === 0) return [];
 
     const getBreadcrumb = (item: JournalItem): string => {
       const parts: string[] = [item.title];
@@ -88,26 +89,19 @@ export const MoveForm: React.FC<MoveFormProps> = ({
       if (excludedIds.has(candidate.id)) continue;
       if (candidate.id === currentParentId) continue;
 
-      const titleLower = candidate.title.toLowerCase();
-      const containerLabel = containerDisplayLabel(candidate.container);
-      const containerLower = containerLabel.toLowerCase();
       const fullLabel = getBreadcrumb(candidate);
-      const fullLower = fullLabel.toLowerCase();
+      const score = scoreItemSearch(candidate, tokens, {
+        includeBody: false,
+        extraText: fullLabel,
+        fullQuery: findQuery,
+      });
 
-      let score = -1;
-      if (titleLower.startsWith(q)) score = 0;
-      else if (titleLower.includes(q)) score = 1;
-      else if (fullLower.includes(q)) score = 2;
-      else if (containerLower.includes(q)) score = 3;
-
-      if (score >= 0) {
-        // Prefer open items over done items
-        const statusPenalty = candidate.status === 'done' ? 10 : 0;
+      if (score !== null) {
         scored.push({
           item: candidate,
           label: fullLabel,
-          containerLabel,
-          score: score + statusPenalty,
+          containerLabel: containerDisplayLabel(candidate.container),
+          score,
         });
       }
     }

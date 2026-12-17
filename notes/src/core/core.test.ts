@@ -13,7 +13,8 @@ import {
 } from './tree';
 import { reconcilePull } from './merge';
 import { getCalendarWindow, reconcileCalendarEvents } from './calendar';
-import { dropJournalItem } from '../state/journalActions';
+import { scoreItemSearch, tokenizeQuery } from './search';
+import { dropJournalItem, duplicateJournalItem } from '../state/journalActions';
 import { JournalItem } from './types';
 
 describe('slug', () => {
@@ -301,5 +302,96 @@ describe('merge & calendar', () => {
     const movedB = nested.items.find((i) => i.id === 'b')!;
     expect(movedB.parentId).toBe('a');
     expect(movedB.path).toBe('journal/notes/a/b.md');
+  });
+
+  it('duplicates an item and its nested subtree right after the original', () => {
+    const base: JournalItem[] = [
+      {
+        id: 'p1',
+        slug: 'trip',
+        status: 'done',
+        order: 1,
+        created: '2026-11-24',
+        title: 'Trip',
+        body: 'Pack list',
+        history: [{ action: 'done', timestamp: '2026-11-24T00:00:00Z', from: '-', to: '-' }],
+        path: 'journal/notes/trip.md',
+        parentId: null,
+        container: { kind: 'notes', key: 'notes' },
+        dirty: false,
+        updatedAt: 1,
+      },
+      {
+        id: 'c1',
+        slug: 'passport',
+        status: 'done',
+        order: 1,
+        created: '2026-11-24',
+        title: 'Passport',
+        body: '',
+        history: [],
+        path: 'journal/notes/trip/passport.md',
+        parentId: 'p1',
+        container: { kind: 'notes', key: 'notes' },
+        dirty: false,
+        updatedAt: 1,
+      },
+      {
+        id: 'p2',
+        slug: 'other',
+        status: 'open',
+        order: 2,
+        created: '2026-11-24',
+        title: 'Other',
+        body: '',
+        history: [],
+        path: 'journal/notes/other.md',
+        parentId: null,
+        container: { kind: 'notes', key: 'notes' },
+        dirty: false,
+        updatedAt: 1,
+      },
+    ];
+
+    const res = duplicateJournalItem(base, 'p1');
+    expect(res.created).not.toBeNull();
+    const copy = res.created!;
+    expect(copy.id).not.toBe('p1');
+    expect(copy.slug).toBe('trip-2');
+    expect(copy.path).toBe('journal/notes/trip-2.md');
+    expect(copy.status).toBe('open');
+    expect(copy.order).toBe(1.5);
+    expect(copy.body).toBe('Pack list');
+
+    const copiedChild = res.items.find((i) => i.parentId === copy.id);
+    expect(copiedChild).toBeDefined();
+    expect(copiedChild!.title).toBe('Passport');
+    expect(copiedChild!.status).toBe('open');
+    expect(copiedChild!.path).toBe('journal/notes/trip-2/passport.md');
+  });
+
+  it('matches search tokens in any order and by partial words', () => {
+    const item: JournalItem = {
+      id: 's1',
+      slug: 'dentist-appointment',
+      status: 'open',
+      order: 1,
+      created: '2026-12-01',
+      title: 'Dentist appointment',
+      body: 'Downtown clinic bring insurance card',
+      history: [],
+      path: 'journal/2026/2026-12-20/dentist-appointment.md',
+      parentId: null,
+      container: { kind: 'day', key: '2026-12-20' },
+      dirty: false,
+      updatedAt: 1,
+    };
+
+    // Reversed word order + partial words
+    expect(scoreItemSearch(item, tokenizeQuery('app dent'))).not.toBeNull();
+    // Across title + body + container date in any order
+    expect(scoreItemSearch(item, tokenizeQuery('insur 2026-12 dent'))).not.toBeNull();
+    // Missing token returns null
+    expect(scoreItemSearch(item, tokenizeQuery('dentist groceries'))).toBeNull();
   });
 });

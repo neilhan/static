@@ -137,6 +137,97 @@ export const createJournalItem = (
   };
 };
 
+export const duplicateJournalItem = (
+  items: JournalItem[],
+  id: string,
+  timeZone?: string
+): { items: JournalItem[]; created: JournalItem | null } => {
+  const original = items.find((i) => i.id === id);
+  if (!original || original.calendar) return { items, created: null };
+
+  const nowIso = new Date().toISOString();
+  const today = getTodayDateStr(timeZone);
+  const parent = original.parentId
+    ? items.find((i) => i.id === original.parentId) ?? null
+    : null;
+  const siblings = getSiblings(items, original.container, original.parentId);
+  const origIdx = siblings.findIndex((s) => s.id === original.id);
+  const nextSibling =
+    origIdx >= 0 && origIdx < siblings.length - 1 ? siblings[origIdx + 1] : null;
+  const rootOrder = midpointOrder(
+    original.order,
+    nextSibling ? nextSibling.order : null
+  );
+
+  const createdItems: JournalItem[] = [];
+
+  const cloneNode = (
+    src: JournalItem,
+    newParentId: string | null,
+    newParentPath: string | null,
+    existingSiblingSlugs: string[],
+    order: number
+  ): JournalItem => {
+    const slug = generateUniqueSlug(src.title, existingSiblingSlugs);
+    const path = buildItemPath(src.container, newParentPath, slug);
+    const clone: JournalItem = {
+      id: generateUlid(),
+      slug,
+      status: 'open',
+      order,
+      created: today,
+      title: src.title,
+      body: src.body,
+      history: [
+        {
+          action: 'added',
+          timestamp: nowIso,
+          from: '-',
+          to: containerDisplayLabel(src.container),
+        },
+      ],
+      ...(src.time ? { time: src.time } : {}),
+      ...(src.collapsed ? { collapsed: true } : {}),
+      path,
+      parentId: newParentId,
+      container: src.container,
+      dirty: true,
+      updatedAt: Date.now(),
+    };
+    createdItems.push(clone);
+
+    const children = items
+      .filter((c) => c.parentId === src.id && c.status !== 'archived' && !c.calendar)
+      .sort((a, b) => a.order - b.order);
+    const childSlugs: string[] = [];
+    for (const child of children) {
+      const clonedChild = cloneNode(
+        child,
+        clone.id,
+        clone.path,
+        childSlugs,
+        child.order
+      );
+      childSlugs.push(clonedChild.slug);
+    }
+    return clone;
+  };
+
+  const rootClone = cloneNode(
+    original,
+    original.parentId,
+    parent ? parent.path : null,
+    siblings.map((s) => s.slug),
+    rootOrder
+  );
+
+  const nextItems = resolveTreeParents([...items, ...createdItems]);
+  return {
+    items: maybeRenumberGroup(nextItems, original.container, original.parentId),
+    created: rootClone,
+  };
+};
+
 export const updateItemContent = (
   items: JournalItem[],
   id: string,
