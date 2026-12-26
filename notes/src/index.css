@@ -835,20 +835,52 @@ button:disabled {
   transition: background 0.12s ease, color 0.12s ease;
 }
 
-.jump-dock-btn:hover {
+.jump-dock-btn:hover:not(:disabled) {
   background: rgba(148, 163, 184, 0.16);
+}
+
+.jump-dock-icon {
+  position: relative;
+  width: 34px;
+  padding: 0;
+}
+
+.dock-svg {
+  display: block;
+}
+
+.jump-dock-sync.is-syncing .dock-svg {
+  animation: dock-spin 0.9s linear infinite;
+}
+
+.sync-dirty-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+@keyframes dock-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .jump-dock-add {
   width: 34px;
+  height: 34px;
   padding: 0;
   background: var(--accent);
   color: #0f172a;
-  font-size: 1.05rem;
-  font-weight: 700;
 }
 
-.jump-dock-add:hover {
+.jump-dock-add:hover:not(:disabled) {
   background: var(--accent);
   filter: brightness(1.08);
 }
@@ -1123,8 +1155,10 @@ button:disabled {
     font-size: 0.78rem;
   }
 
+  .jump-dock-icon,
   .jump-dock-add {
     width: 32px;
+    height: 32px;
     padding: 0;
   }
 

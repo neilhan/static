@@ -163,7 +163,7 @@ Implemented after the core offline `IndexedDB` store, GitHub sync, UI views, and
 - **Notes:** Collapsible section (`▾ Notes (N)`) for undated notes, with a `+` button at the bottom.
 - **Archived:** Collapsible section (`▸ Archived (N)`, collapsed by default) with per-row **Unarchive**.
 - **Floating Bottom Controls:**
-  - **Compact Bottom Dock** (horizontal pill bar to the left of `✦`): `↑` (scroll to top), `Today` (expands & scrolls to Today), `Notes` (expands & scrolls to Notes), `↓` (scroll to bottom / Sync bar), `🔍` (scrolls to & focuses Search; also bound to `/` on desktop), and `+` (opens Quick Add).
+  - **Compact Bottom Dock** (horizontal pill bar to the left of `✦`): `↑` (scroll to top), `Today` (expands & scrolls to Today), `Notes` (expands & scrolls to Notes), `↓` (scroll to bottom), `🔍` (scrolls to & focuses Search; also bound to `/` on desktop), Sync icon (runs Calendar → Pull → Push, spins while syncing, shows a small dot when unsynced), and `+` (opens Quick Add).
   - **Gemini Chat (`✦`):** Floating panel for text/voice queries and local edits with **Undo**.
 
 ### Zoom View (Item Detail Page)

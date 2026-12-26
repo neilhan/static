@@ -1719,19 +1719,13 @@ export default function App() {
           </div>
         )}
         <div className="sync-actions">
-          <button
-            type="button"
-            className="btn-primary btn-sm"
-            disabled={syncing || !isOnline}
-            onClick={() => void handleSmartSync()}
-          >
-            {syncing ? 'Syncing…' : dirtyCount > 0 ? `Sync (${dirtyCount})` : 'Sync'}
-          </button>
           <span className="sync-status-text">
-            {syncStatus ||
-              (meta.lastPulledAt
-                ? `Last sync ${new Date(meta.lastPulledAt).toLocaleTimeString()}`
-                : 'Not synced yet')}
+            {syncing
+              ? 'Syncing…'
+              : syncStatus ||
+                (meta.lastPulledAt
+                  ? `Last sync ${new Date(meta.lastPulledAt).toLocaleTimeString()}`
+                  : 'Not synced yet')}
           </span>
         </div>
       </footer>
@@ -1740,12 +1734,26 @@ export default function App() {
         <nav className="jump-dock" aria-label="Quick jump navigation">
           <button
             type="button"
-            className="jump-dock-btn"
+            className="jump-dock-btn jump-dock-icon"
             aria-label="Scroll to top"
             title="Top"
             onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
           >
-            ↑
+            <svg
+              className="dock-svg"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <line x1="12" y1="19" x2="12" y2="5" />
+              <polyline points="5 12 12 5 19 12" />
+            </svg>
           </button>
           <button
             type="button"
@@ -1783,7 +1791,7 @@ export default function App() {
           </button>
           <button
             type="button"
-            className="jump-dock-btn"
+            className="jump-dock-btn jump-dock-icon"
             aria-label="Scroll to bottom"
             title="Bottom"
             onClick={() =>
@@ -1793,11 +1801,25 @@ export default function App() {
               })
             }
           >
-            ↓
+            <svg
+              className="dock-svg"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <line x1="12" y1="5" x2="12" y2="19" />
+              <polyline points="19 12 12 19 5 12" />
+            </svg>
           </button>
           <button
             type="button"
-            className="jump-dock-btn"
+            className="jump-dock-btn jump-dock-icon"
             aria-label="Find"
             title="Find (/)"
             onClick={() => {
@@ -1808,7 +1830,62 @@ export default function App() {
               searchInputRef.current?.focus();
             }}
           >
-            🔍
+            <svg
+              className="dock-svg"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="11" cy="11" r="7.5" />
+              <line x1="20" y1="20" x2="16.4" y2="16.4" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            className={`jump-dock-btn jump-dock-icon jump-dock-sync ${
+              syncing ? 'is-syncing' : ''
+            }`}
+            disabled={syncing || !isOnline}
+            aria-label={
+              syncing
+                ? 'Syncing'
+                : dirtyCount > 0
+                  ? `Sync (${dirtyCount} unsynced)`
+                  : 'Sync'
+            }
+            title={
+              syncing
+                ? 'Syncing…'
+                : dirtyCount > 0
+                  ? `Sync (${dirtyCount} unsynced)`
+                  : 'Sync'
+            }
+            onClick={() => void handleSmartSync()}
+          >
+            <svg
+              className="dock-svg"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+              <path d="M3 3v5h5" />
+              <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+              <path d="M16 16h5v5" />
+            </svg>
+            {dirtyCount > 0 && !syncing && <span className="sync-dirty-dot" />}
           </button>
           <button
             type="button"
@@ -1817,7 +1894,20 @@ export default function App() {
             title="Quick add"
             onClick={() => setQuickAddOpen(true)}
           >
-            +
+            <svg
+              className="dock-svg"
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <line x1="8" y1="3" x2="8" y2="13" />
+              <line x1="3" y1="8" x2="13" y2="8" />
+            </svg>
           </button>
         </nav>
       )}
