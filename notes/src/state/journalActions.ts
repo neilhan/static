@@ -137,6 +137,51 @@ export const createJournalItem = (
   };
 };
 
+export type TreeNodeInput = {
+  key?: string;
+  parentKey?: string;
+  title: string;
+  body?: string;
+  time?: string;
+};
+
+export const createJournalTree = (
+  items: JournalItem[],
+  params: {
+    container: ContainerRef;
+    parentId?: string | null;
+    nodes: TreeNodeInput[];
+  }
+): { items: JournalItem[]; created: JournalItem[] } => {
+  let nextItems = items;
+  const created: JournalItem[] = [];
+  const keyToId = new Map<string, string>();
+  const baseParentId = params.parentId ?? null;
+
+  for (const node of params.nodes) {
+    const title = node.title?.trim();
+    if (!title) continue;
+    const resolvedParentId =
+      node.parentKey && keyToId.has(node.parentKey)
+        ? keyToId.get(node.parentKey)!
+        : baseParentId;
+    const res = createJournalItem(nextItems, {
+      title,
+      body: node.body,
+      container: params.container,
+      parentId: resolvedParentId,
+      time: node.time,
+    });
+    nextItems = res.items;
+    created.push(res.created);
+    if (node.key) {
+      keyToId.set(node.key, res.created.id);
+    }
+  }
+
+  return { items: nextItems, created };
+};
+
 export const duplicateJournalItem = (
   items: JournalItem[],
   id: string,

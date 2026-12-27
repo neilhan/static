@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { parseOutlineText } from '../core/outlineImport';
 import { ContainerRef } from '../core/types';
-import { addDays } from '../state/journalActions';
+import { addDays, TreeNodeInput } from '../state/journalActions';
 
 type QuickAddKind =
   | 'today'
@@ -11,6 +12,8 @@ type QuickAddKind =
   | 'year'
   | 'notes';
 
+type QuickAddMode = 'single' | 'import';
+
 type QuickAddModalProps = {
   todayStr: string;
   selectedDay: string;
@@ -19,6 +22,10 @@ type QuickAddModalProps = {
     body?: string;
     container: ContainerRef;
     time?: string;
+  }) => void;
+  onImportTree: (params: {
+    container: ContainerRef;
+    nodes: TreeNodeInput[];
   }) => void;
   onClose: () => void;
 };
@@ -36,9 +43,12 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   todayStr,
   selectedDay,
   onAdd,
+  onImportTree,
   onClose,
 }) => {
+  const [mode, setMode] = useState<QuickAddMode>('single');
   const [text, setText] = useState('');
+  const [importText, setImportText] = useState('');
   const [when, setWhen] = useState<QuickAddKind>(
     selectedDay === todayStr ? 'today' : 'day'
   );
@@ -79,8 +89,20 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   const body = lines.slice(1).join('\n').trim();
   const isDayTarget = when === 'today' || when === 'tomorrow' || when === 'day';
 
+  const parsedTree = useMemo(
+    () => (mode === 'import' ? parseOutlineText(importText) : []),
+    [mode, importText]
+  );
+
   const handleSubmit = () => {
-    if (!title || !targetContainer) return;
+    if (!targetContainer) return;
+    if (mode === 'import') {
+      if (parsedTree.length === 0) return;
+      onImportTree({ container: targetContainer, nodes: parsedTree });
+      onClose();
+      return;
+    }
+    if (!title) return;
     onAdd({
       title,
       body: body || undefined,
@@ -98,45 +120,109 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
+  const canSubmit =
+    Boolean(targetContainer) &&
+    (mode === 'import' ? parsedTree.length > 0 : Boolean(title));
+
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div
         className="modal-card"
         role="dialog"
         aria-modal="true"
-        aria-label="New Item"
+        aria-label={mode === 'import' ? 'Import Outline' : 'New Item'}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-header">
-          <h2>New Item</h2>
+          <div className="mode-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'single'}
+              className={`mode-tab ${mode === 'single' ? 'active' : ''}`}
+              onClick={() => setMode('single')}
+            >
+              New Item
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'import'}
+              className={`mode-tab ${mode === 'import' ? 'active' : ''}`}
+              onClick={() => {
+                setMode('import');
+                setWhen('notes');
+              }}
+            >
+              Import Tree
+            </button>
+          </div>
           <button type="button" className="btn-sm btn-ghost" onClick={onClose}>
             ✕
           </button>
         </div>
 
         <div className="modal-body">
-          <label className="field">
-            <span>Title (Shift+Enter for details)</span>
-            <textarea
-              rows={3}
-              autoFocus
-              placeholder="First line = title&#10;Optional details..."
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  handleSubmit();
-                }
-                if (e.key === 'Escape') {
-                  onClose();
-                }
-              }}
-            />
-          </label>
+          {mode === 'single' ? (
+            <label className="field">
+              <span>Title (Shift+Enter for details)</span>
+              <textarea
+                rows={3}
+                autoFocus
+                placeholder="First line = title&#10;Optional details..."
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    handleSubmit();
+                  }
+                  if (e.key === 'Escape') {
+                    onClose();
+                  }
+                }}
+              />
+            </label>
+          ) : (
+            <>
+              <label className="field">
+                <span>Paste heading & indented bullets</span>
+                <textarea
+                  rows={8}
+                  autoFocus
+                  className="import-textarea"
+                  placeholder={
+                    'Parent title\n- Sub-item 1\n- Sub-item 2\n  - Nested detail'
+                  }
+                  value={importText}
+                  onChange={(e) => setImportText(e.target.value)}
+                />
+              </label>
+
+              {parsedTree.length > 0 && (
+                <div className="import-preview">
+                  <div className="import-preview-label">
+                    Preview ({parsedTree.length} items)
+                  </div>
+                  <div className="import-preview-list">
+                    {parsedTree.map((node) => (
+                      <div
+                        key={node.key}
+                        className="import-preview-row"
+                        style={{ paddingLeft: `${node.depth * 14}px` }}
+                      >
+                        <span className="import-preview-dot">•</span>
+                        <span>{node.title}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
 
           <label className="field">
-            <span>When</span>
+            <span>{mode === 'import' ? 'Destination' : 'When'}</span>
             <select
               value={when}
               onChange={(e) => setWhen(e.target.value as QuickAddKind)}
@@ -186,7 +272,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
             </label>
           )}
 
-          {isDayTarget && (
+          {mode === 'single' && isDayTarget && (
             <label className="field">
               <span>Time (optional)</span>
               <input
@@ -205,10 +291,12 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
           <button
             type="button"
             className="btn-primary"
-            disabled={!title || !targetContainer}
+            disabled={!canSubmit}
             onClick={handleSubmit}
           >
-            Add
+            {mode === 'import'
+              ? `Import (${parsedTree.length})`
+              : 'Add'}
           </button>
         </div>
       </div>

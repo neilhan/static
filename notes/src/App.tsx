@@ -27,6 +27,7 @@ import {
 import {
   addDays,
   createJournalItem,
+  createJournalTree,
   deleteJournalSubtree,
   dropJournalItem,
   DropPosition,
@@ -1115,14 +1116,35 @@ export default function App() {
   const geminiExecutor = useMemo(
     () =>
       createExecutorFromItems(() => itemsRef.current, todayStr, {
-        create: ({ title, body, containerKind, containerKey, time }) =>
-          handleCreate({ kind: containerKind, key: containerKey }, title, null, body, time),
+        create: ({ title, body, containerKind, containerKey, parentId, time }) =>
+          handleCreate(
+            { kind: containerKind, key: containerKey },
+            title,
+            parentId ?? null,
+            body,
+            time
+          ),
+        createTree: ({ containerKind, containerKey, parentId, nodes }) => {
+          const res = createJournalTree(itemsRef.current, {
+            container: { kind: containerKind, key: containerKey },
+            parentId: parentId ?? null,
+            nodes,
+          });
+          if (res.created.length > 0) {
+            void persistItems(res.items);
+          }
+          return res.created;
+        },
         update: ({ id, title, body, time }) => {
           handleEditContent(id, { title, body, time });
           return itemsRef.current.find((i) => i.id === id) ?? null;
         },
-        move: ({ id, containerKind, containerKey }) => {
-          handleMove(id, { kind: containerKind, key: containerKey });
+        move: ({ id, containerKind, containerKey, parentId }) => {
+          handleMove(
+            id,
+            { kind: containerKind, key: containerKey },
+            parentId ?? null
+          );
           return itemsRef.current.find((i) => i.id === id) ?? null;
         },
         setStatus: ({ id, status }) => {
@@ -1951,6 +1973,16 @@ export default function App() {
           selectedDay={selectedDay}
           onAdd={({ title, body, container, time }) => {
             handleCreate(container, title, null, body, time);
+          }}
+          onImportTree={({ container, nodes }) => {
+            const res = createJournalTree(itemsRef.current, {
+              container,
+              parentId: null,
+              nodes,
+            });
+            if (res.created.length > 0) {
+              void persistItems(res.items);
+            }
           }}
           onClose={() => setQuickAddOpen(false)}
         />

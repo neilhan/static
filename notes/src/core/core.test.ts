@@ -13,8 +13,13 @@ import {
 } from './tree';
 import { reconcilePull } from './merge';
 import { getCalendarWindow, reconcileCalendarEvents } from './calendar';
+import { parseOutlineText } from './outlineImport';
 import { scoreItemSearch, tokenizeQuery } from './search';
-import { dropJournalItem, duplicateJournalItem } from '../state/journalActions';
+import {
+  createJournalTree,
+  dropJournalItem,
+  duplicateJournalItem,
+} from '../state/journalActions';
 import { JournalItem } from './types';
 
 describe('slug', () => {
@@ -393,5 +398,80 @@ describe('merge & calendar', () => {
     expect(scoreItemSearch(item, tokenizeQuery('insur 2026-12 dent'))).not.toBeNull();
     // Missing token returns null
     expect(scoreItemSearch(item, tokenizeQuery('dentist groceries'))).toBeNull();
+  });
+
+  it('creates a nested multi-level tree in one batch via createJournalTree', () => {
+    const res = createJournalTree([], {
+      container: { kind: 'notes', key: 'notes' },
+      nodes: [
+        { key: 'r', title: 'Guide line' },
+        { key: 'c1', parentKey: 'r', title: 'You are your mind' },
+        { key: 'g1', parentKey: 'c1', title: 'Emotions are signals' },
+        { key: 'c2', parentKey: 'r', title: 'On living life' },
+      ],
+    });
+    expect(res.created).toHaveLength(4);
+    const [root, c1, g1, c2] = res.created;
+    expect(root.path).toBe('journal/notes/guide-line.md');
+    expect(c1.parentId).toBe(root.id);
+    expect(c1.path).toBe('journal/notes/guide-line/you-are-your-mind.md');
+    expect(g1.parentId).toBe(c1.id);
+    expect(g1.path).toBe(
+      'journal/notes/guide-line/you-are-your-mind/emotions-are-signals.md'
+    );
+    expect(c2.parentId).toBe(root.id);
+  });
+
+  it('parses a heading line + indented bullets into a parent-child tree', () => {
+    const sample = [
+      'Neighbour names',
+      '- Left: kristin',
+      '- Brian, Tery/Teresa - 1030',
+      '  - 250 8182743',
+      '  - [Briter@telus.net](mailto:Briter@telus.net)',
+      '- Lyn, Martin - cross street corner lot, new owner',
+      '  - Terry, Brian - cross street retired couple, sold',
+      '- Julie, and Yale (thin) - Right hand side',
+    ].join('\n');
+
+    const nodes = parseOutlineText(sample);
+    expect(nodes).toHaveLength(8);
+    expect(nodes[0]).toMatchObject({ title: 'Neighbour names', depth: 0 });
+    expect(nodes[0].parentKey).toBeUndefined();
+    expect(nodes[1]).toMatchObject({
+      title: 'Left: kristin',
+      parentKey: nodes[0].key,
+      depth: 1,
+    });
+    expect(nodes[2]).toMatchObject({
+      title: 'Brian, Tery/Teresa - 1030',
+      parentKey: nodes[0].key,
+      depth: 1,
+    });
+    expect(nodes[3]).toMatchObject({
+      title: '250 8182743',
+      parentKey: nodes[2].key,
+      depth: 2,
+    });
+    expect(nodes[4]).toMatchObject({
+      title: '[Briter@telus.net](mailto:Briter@telus.net)',
+      parentKey: nodes[2].key,
+      depth: 2,
+    });
+    expect(nodes[5]).toMatchObject({
+      title: 'Lyn, Martin - cross street corner lot, new owner',
+      parentKey: nodes[0].key,
+      depth: 1,
+    });
+    expect(nodes[6]).toMatchObject({
+      title: 'Terry, Brian - cross street retired couple, sold',
+      parentKey: nodes[5].key,
+      depth: 2,
+    });
+    expect(nodes[7]).toMatchObject({
+      title: 'Julie, and Yale (thin) - Right hand side',
+      parentKey: nodes[0].key,
+      depth: 1,
+    });
   });
 });

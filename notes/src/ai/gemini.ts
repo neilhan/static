@@ -13,8 +13,21 @@ export type GeminiToolExecutor = {
     body?: string;
     containerKind: ContainerRef['kind'];
     containerKey: string;
+    parentId?: string | null;
     time?: string;
   }) => JournalItem;
+  createTree: (args: {
+    containerKind: ContainerRef['kind'];
+    containerKey: string;
+    parentId?: string | null;
+    nodes: Array<{
+      key?: string;
+      parentKey?: string;
+      title: string;
+      body?: string;
+      time?: string;
+    }>;
+  }) => JournalItem[];
   updateItem: (args: {
     id: string;
     title?: string;
@@ -25,6 +38,7 @@ export type GeminiToolExecutor = {
     id: string;
     containerKind: ContainerRef['kind'];
     containerKey: string;
+    parentId?: string | null;
   }) => JournalItem | null;
   setStatus: (args: { id: string; status: ItemStatus }) => JournalItem | null;
   deleteItem: (id: string) => boolean;
@@ -72,7 +86,8 @@ const TOOL_DECLARATIONS = [
   },
   {
     name: 'create_item',
-    description: 'Create a new journal item in a day, week, month, year, or notes container.',
+    description:
+      'Create a single journal item in a day, week, month, year, or notes container. Optionally set parentId to nest under an existing item.',
     parameters: {
       type: 'OBJECT',
       properties: {
@@ -80,9 +95,38 @@ const TOOL_DECLARATIONS = [
         body: { type: 'STRING' },
         containerKind: { type: 'STRING', enum: ['day', 'week', 'month', 'year', 'notes'] },
         containerKey: { type: 'STRING' },
+        parentId: { type: 'STRING' },
         time: { type: 'STRING' },
       },
       required: ['title', 'containerKind', 'containerKey'],
+    },
+  },
+  {
+    name: 'create_tree',
+    description:
+      'Create multiple items or a nested tree of items and sub-items in a single call. Provide nodes in parent-before-child order, giving parent nodes a short local "key" (e.g. "n1") and setting "parentKey" on child nodes.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        containerKind: { type: 'STRING', enum: ['day', 'week', 'month', 'year', 'notes'] },
+        containerKey: { type: 'STRING' },
+        parentId: { type: 'STRING' },
+        nodes: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              key: { type: 'STRING' },
+              parentKey: { type: 'STRING' },
+              title: { type: 'STRING' },
+              body: { type: 'STRING' },
+              time: { type: 'STRING' },
+            },
+            required: ['title'],
+          },
+        },
+      },
+      required: ['containerKind', 'containerKey', 'nodes'],
     },
   },
   {
@@ -101,13 +145,15 @@ const TOOL_DECLARATIONS = [
   },
   {
     name: 'move_item',
-    description: 'Move an item (and its subtree) to another day or period container.',
+    description:
+      'Move an item (and its subtree) to another day/period/notes container, optionally nesting under parentId.',
     parameters: {
       type: 'OBJECT',
       properties: {
         id: { type: 'STRING' },
         containerKind: { type: 'STRING', enum: ['day', 'week', 'month', 'year', 'notes'] },
         containerKey: { type: 'STRING' },
+        parentId: { type: 'STRING' },
       },
       required: ['id', 'containerKind', 'containerKey'],
     },
@@ -166,9 +212,32 @@ const runTool = (
           body: args.body ? String(args.body) : undefined,
           containerKind: (args.containerKind as ContainerRef['kind']) ?? 'day',
           containerKey: String(args.containerKey ?? ''),
+          parentId: args.parentId ? String(args.parentId) : null,
           time: args.time ? String(args.time) : undefined,
         })
       );
+    case 'create_tree': {
+      const rawNodes = Array.isArray(args.nodes) ? args.nodes : [];
+      const nodes = rawNodes
+        .filter((n): n is Record<string, unknown> => Boolean(n && typeof n === 'object'))
+        .map((n) => ({
+          key: n.key !== undefined ? String(n.key) : undefined,
+          parentKey: n.parentKey !== undefined ? String(n.parentKey) : undefined,
+          title: String(n.title ?? ''),
+          body: n.body !== undefined ? String(n.body) : undefined,
+          time: n.time !== undefined ? String(n.time) : undefined,
+        }));
+      const created = exec.createTree({
+        containerKind: (args.containerKind as ContainerRef['kind']) ?? 'notes',
+        containerKey: String(args.containerKey ?? 'notes'),
+        parentId: args.parentId ? String(args.parentId) : null,
+        nodes,
+      });
+      return {
+        createdCount: created.length,
+        root: created[0] ? summarizeItem(created[0]) : null,
+      };
+    }
     case 'update_item': {
       const updated = exec.updateItem({
         id: String(args.id ?? ''),
@@ -183,6 +252,7 @@ const runTool = (
         id: String(args.id ?? ''),
         containerKind: (args.containerKind as ContainerRef['kind']) ?? 'day',
         containerKey: String(args.containerKey ?? ''),
+        parentId: args.parentId ? String(args.parentId) : null,
       });
       return moved ? summarizeItem(moved) : { error: 'Item not found' };
     }
@@ -238,7 +308,9 @@ export const chooseThinkingLevel = (
 ): ThinkingLevel => {
   if (forceDeep) return 'high';
   const text = (userText ?? '').trim();
-  if (text.length > 120 || DEEP_KEYWORDS_RE.test(text)) {
+  // Check only the first line / instruction so pasted note content doesn't trigger deep thinking
+  const head = text.split('\n')[0] ?? text;
+  if (DEEP_KEYWORDS_RE.test(head)) {
     return 'medium';
   }
   return 'low';
@@ -247,6 +319,20 @@ export const chooseThinkingLevel = (
 const FALLBACK_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+const fetchWithTimeout = async (
+  url: string,
+  init: RequestInit,
+  timeoutMs: number
+): Promise<Response> => {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    window.clearTimeout(timer);
+  }
+};
 
 const buildPayloadForModel = (
   modelName: string,
@@ -277,31 +363,56 @@ const generateContentWithRetry = async (
   );
 
   let lastRes: Response | null = null;
+  let lastError: unknown = null;
+
   for (let i = 0; i < candidates.length; i += 1) {
     const candidateModel = candidates[i];
+    const effectiveThinking: ThinkingLevel = i === 0 ? thinkingLevel : 'low';
+    const timeoutMs = i === 0 ? 45_000 : 30_000;
     const maxAttempts = i === 0 ? 2 : 1;
+
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
       if (attempt > 0) await sleep(900);
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidateModel)}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(buildPayloadForModel(candidateModel, thinkingLevel, payload)),
-      });
-      if (res.ok) return res;
-      if (i === 0 || res.status !== 404) {
-        lastRes = res;
-      }
-      if (res.status === 404) {
-        break; // try next fallback model immediately
-      }
-      if (res.status !== 503 && res.status !== 429) {
-        if (i === 0) return res;
+      try {
+        const res = await fetchWithTimeout(
+          url,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(
+              buildPayloadForModel(candidateModel, effectiveThinking, payload)
+            ),
+          },
+          timeoutMs
+        );
+        if (res.ok) return res;
+        if (i === 0 || res.status !== 404) {
+          lastRes = res;
+        }
+        if (res.status === 404) {
+          break; // try next fallback model immediately
+        }
+        if (res.status !== 503 && res.status !== 429) {
+          if (i === 0) return res;
+          break;
+        }
+      } catch (err) {
+        lastError = err;
+        // On timeout or Safari "Load failed", move to faster fallback model
         break;
       }
     }
   }
-  return lastRes!;
+
+  if (lastRes) return lastRes;
+  const msg =
+    lastError instanceof Error && lastError.name === 'AbortError'
+      ? 'Request timed out. Try again or switch to gemini-3.8-flash in Settings.'
+      : lastError instanceof Error
+        ? `${lastError.message} (try again or switch to gemini-3.8-flash in Settings)`
+        : 'Network error calling Gemini API.';
+  throw new Error(msg);
 };
 
 export const fetchAvailableGeminiModels = async (
@@ -378,7 +489,7 @@ export const runGeminiTurn = async (params: {
   const systemInstruction = {
     parts: [
       {
-        text: `You are Daily Notes assistant. Today is ${todayStr}. Use the provided tools to search, read, create, update, move, complete, or delete items in the user's journal. Keep replies concise and natural. Never modify calendar items.`,
+        text: `You are Daily Notes assistant. Today is ${todayStr}. Use the provided tools to search, read, create, update, move, complete, or delete items in the user's journal. When adding multiple items or a nested tree with sub-items, ALWAYS use create_tree in a single tool call (with short keys and parentKey references) instead of calling create_item repeatedly. Keep replies concise and natural. Never modify calendar items.`,
       },
     ],
   };
@@ -386,6 +497,7 @@ export const runGeminiTurn = async (params: {
   let mutated = false;
   const WRITE_TOOLS = new Set([
     'create_item',
+    'create_tree',
     'update_item',
     'move_item',
     'set_status',
@@ -461,6 +573,7 @@ export const createExecutorFromItems = (
   todayStr: string,
   actions: {
     create: GeminiToolExecutor['createItem'];
+    createTree: GeminiToolExecutor['createTree'];
     update: GeminiToolExecutor['updateItem'];
     move: GeminiToolExecutor['moveItem'];
     setStatus: GeminiToolExecutor['setStatus'];
@@ -504,6 +617,7 @@ export const createExecutorFromItems = (
       .sort((a, b) => a.order - b.order),
   getItem: (id) => getItems().find((i) => i.id === id) ?? null,
   createItem: actions.create,
+  createTree: actions.createTree,
   updateItem: actions.update,
   moveItem: actions.move,
   setStatus: actions.setStatus,
