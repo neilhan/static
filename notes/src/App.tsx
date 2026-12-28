@@ -1857,8 +1857,7 @@ export default function App() {
         </div>
       </footer>
 
-      {!activeZoomItem && (
-        <nav className="jump-dock" aria-label="Quick jump navigation">
+      <nav className="jump-dock" aria-label="Quick jump navigation">
           <button
             type="button"
             className="jump-dock-btn jump-dock-icon"
@@ -1887,6 +1886,7 @@ export default function App() {
             className="jump-dock-btn"
             title="Jump to Today"
             onClick={() => {
+              if (zoomStack.length > 0) setZoomStack([]);
               if (searchQuery) setSearchQuery('');
               setDayOpen(true);
               setTimeout(() => {
@@ -1904,6 +1904,7 @@ export default function App() {
             className="jump-dock-btn"
             title="Jump to Notes"
             onClick={() => {
+              if (zoomStack.length > 0) setZoomStack([]);
               if (searchQuery) setSearchQuery('');
               setNotesOpen(true);
               setTimeout(() => {
@@ -1950,11 +1951,14 @@ export default function App() {
             aria-label="Find"
             title="Find (/)"
             onClick={() => {
-              searchInputRef.current?.scrollIntoView({
-                behavior: 'smooth',
-                block: 'center',
-              });
-              searchInputRef.current?.focus();
+              if (zoomStack.length > 0) setZoomStack([]);
+              setTimeout(() => {
+                searchInputRef.current?.scrollIntoView({
+                  behavior: 'smooth',
+                  block: 'center',
+                });
+                searchInputRef.current?.focus();
+              }, 0);
             }}
           >
             <svg
@@ -2037,7 +2041,6 @@ export default function App() {
             </svg>
           </button>
         </nav>
-      )}
 
       {undoCount > 0 && (
         <button
