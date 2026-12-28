@@ -7,6 +7,7 @@ import { QuickAddModal } from './components/QuickAddModal';
 import { SettingsModal } from './components/SettingsModal';
 import { ZoomView } from './components/ZoomView';
 import { reconcileCalendarEvents } from './core/calendar';
+import { resolveConflictItem } from './core/merge';
 import { scoreItemSearch, tokenizeQuery } from './core/search';
 import {
   addMonthsClamped,
@@ -15,7 +16,6 @@ import {
   containerToSortDate,
   formatDateWithWeekday,
   hasInactiveAncestor,
-  resolveTreeParents,
 } from './core/tree';
 import {
   AppSettings,
@@ -1211,6 +1211,157 @@ export default function App() {
         </div>
       )}
 
+      {meta.conflicts.length > 0 && (
+        <div className="conflict-list">
+          {meta.conflicts.map((c) => {
+            const localItem = items.find((i) => i.id === c.id);
+            const remoteItem = c.remoteItem;
+            const subItemCount = items.filter(
+              (i) => i.parentId === c.id && i.status !== 'archived'
+            ).length;
+            const titleDiff =
+              Boolean(localItem && remoteItem && localItem.title !== remoteItem.title);
+            const bodyDiff =
+              Boolean(localItem && remoteItem && localItem.body !== remoteItem.body);
+            const statusDiff =
+              Boolean(localItem && remoteItem && localItem.status !== remoteItem.status);
+            const containerDiff = Boolean(
+              localItem &&
+                remoteItem &&
+                (localItem.container.kind !== remoteItem.container.kind ||
+                  localItem.container.key !== remoteItem.container.key)
+            );
+            const timeDiff = Boolean(
+              localItem && remoteItem && (localItem.time ?? '') !== (remoteItem.time ?? '')
+            );
+
+            return (
+              <div key={c.id} className="conflict-card">
+                <div className="conflict-card-header">
+                  <div>
+                    <strong>Conflict:</strong> {localItem?.title ?? c.title}
+                    {subItemCount > 0 && (
+                      <span className="conflict-sub-note">
+                        {' '}
+                        · {subItemCount} sub-item{subItemCount === 1 ? '' : 's'} preserved
+                      </span>
+                    )}
+                  </div>
+                  <div className="bulk-actions">
+                    <button
+                      type="button"
+                      className="btn-sm"
+                      onClick={() => {
+                        const resolved = resolveConflictItem(
+                          itemsRef.current,
+                          c,
+                          'local'
+                        );
+                        void persistItems(resolved.items, resolved.deletedPaths);
+                        void updateMeta({
+                          ...meta,
+                          conflicts: meta.conflicts.filter((x) => x.id !== c.id),
+                        });
+                      }}
+                    >
+                      Keep Local
+                    </button>
+                    {remoteItem && (
+                      <button
+                        type="button"
+                        className="btn-sm btn-primary"
+                        onClick={() => {
+                          const resolved = resolveConflictItem(
+                            itemsRef.current,
+                            c,
+                            'remote'
+                          );
+                          void persistItems(resolved.items, resolved.deletedPaths);
+                          void updateMeta({
+                            ...meta,
+                            conflicts: meta.conflicts.filter((x) => x.id !== c.id),
+                          });
+                        }}
+                      >
+                        Use Remote
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="conflict-diff-grid">
+                  <div className="conflict-side">
+                    <div className="conflict-side-label">Local (this device)</div>
+                    {localItem ? (
+                      <>
+                        <div className={`conflict-field ${titleDiff ? 'conflict-changed' : ''}`}>
+                          <span className="conflict-field-key">Title:</span> {localItem.title}
+                        </div>
+                        <div className="conflict-meta-line">
+                          <span className={containerDiff ? 'conflict-changed' : ''}>
+                            {containerDisplayLabel(localItem.container)}
+                          </span>
+                          {' · '}
+                          <span className={statusDiff ? 'conflict-changed' : ''}>
+                            {localItem.status}
+                          </span>
+                          {(localItem.time || timeDiff) && (
+                            <>
+                              {' · '}
+                              <span className={timeDiff ? 'conflict-changed' : ''}>
+                                {localItem.time || 'no time'}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        <div className={`conflict-body ${bodyDiff ? 'conflict-changed' : ''}`}>
+                          {localItem.body || <span className="muted-text">(no details)</span>}
+                        </div>
+                      </>
+                    ) : (
+                      <div className="muted-text">(deleted locally)</div>
+                    )}
+                  </div>
+
+                  <div className="conflict-side">
+                    <div className="conflict-side-label">Remote (GitHub)</div>
+                    {remoteItem ? (
+                      <>
+                        <div className={`conflict-field ${titleDiff ? 'conflict-changed' : ''}`}>
+                          <span className="conflict-field-key">Title:</span> {remoteItem.title}
+                        </div>
+                        <div className="conflict-meta-line">
+                          <span className={containerDiff ? 'conflict-changed' : ''}>
+                            {containerDisplayLabel(remoteItem.container)}
+                          </span>
+                          {' · '}
+                          <span className={statusDiff ? 'conflict-changed' : ''}>
+                            {remoteItem.status}
+                          </span>
+                          {(remoteItem.time || timeDiff) && (
+                            <>
+                              {' · '}
+                              <span className={timeDiff ? 'conflict-changed' : ''}>
+                                {remoteItem.time || 'no time'}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        <div className={`conflict-body ${bodyDiff ? 'conflict-changed' : ''}`}>
+                          {remoteItem.body || <span className="muted-text">(no details)</span>}
+                        </div>
+                      </>
+                    ) : (
+                      <div className="muted-text">(no remote snapshot available)</div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {activeZoomItem ? (
         <ZoomView
           item={activeZoomItem}
@@ -1694,52 +1845,6 @@ export default function App() {
       )}
 
       <footer className="sync-bar">
-        {meta.conflicts.length > 0 && (
-          <div className="conflict-list">
-            {meta.conflicts.map((c) => (
-              <div key={c.id} className="conflict-banner">
-                <span>
-                  Conflict on <strong>{c.title}</strong> (local kept)
-                </span>
-                <div className="bulk-actions">
-                  <button
-                    type="button"
-                    className="btn-sm"
-                    onClick={() =>
-                      void updateMeta({
-                        ...meta,
-                        conflicts: meta.conflicts.filter((x) => x.id !== c.id),
-                      })
-                    }
-                  >
-                    Keep Local
-                  </button>
-                  {c.remoteItem && (
-                    <button
-                      type="button"
-                      className="btn-sm"
-                      onClick={() => {
-                        const remote = c.remoteItem!;
-                        const nextItems = resolveTreeParents(
-                          itemsRef.current.map((item) =>
-                            item.id === c.id ? remote : item
-                          )
-                        );
-                        void persistItems(nextItems);
-                        void updateMeta({
-                          ...meta,
-                          conflicts: meta.conflicts.filter((x) => x.id !== c.id),
-                        });
-                      }}
-                    >
-                      Use Remote
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
         <div className="sync-actions">
           <span className="sync-status-text">
             {syncing

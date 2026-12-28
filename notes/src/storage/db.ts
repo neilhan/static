@@ -20,7 +20,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoSync: true,
   timeZone: '',
   geminiApiKey: '',
-  geminiModel: 'gemini-4-hydrogen',
+  geminiModel: 'gemini-3.8-flash',
   googleClientId: '',
 };
 

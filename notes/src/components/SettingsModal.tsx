@@ -3,10 +3,10 @@ import { fetchAvailableGeminiModels } from '../ai/gemini';
 import { AppSettings } from '../core/types';
 
 const GEMINI_MODEL_PRESETS = [
-  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (Recommended)' },
+  { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Fast, Recommended)' },
+  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (Smarter, Slower)' },
   { id: 'gemini-4-argon', label: 'Gemini 4 Argon' },
-  { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
-  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' },
+  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Fastest)' },
 ];
 
 const TIMEZONE_PRESETS = [

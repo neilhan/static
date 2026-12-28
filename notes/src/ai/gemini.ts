@@ -1,8 +1,14 @@
 import { scoreItemSearch, tokenizeQuery } from '../core/search';
-import { containerToEndDate, hasInactiveAncestor } from '../core/tree';
+import {
+  containerDisplayLabel,
+  containerToEndDate,
+  containerToSortDate,
+  hasInactiveAncestor,
+} from '../core/tree';
 import { ContainerRef, ItemStatus, JournalItem } from '../core/types';
 
 export type GeminiToolExecutor = {
+  getContextSnapshot?: () => string;
   searchItems: (query: string) => JournalItem[];
   listDay: (date: string) => JournalItem[];
   listOverdue: () => JournalItem[];
@@ -77,12 +83,10 @@ const TOOL_DECLARATIONS = [
   {
     name: 'list_overdue',
     description: 'List past-dated open non-calendar items.',
-    parameters: { type: 'OBJECT', properties: {} },
   },
   {
     name: 'list_notes',
     description: 'List open/done items in the Notes container.',
-    parameters: { type: 'OBJECT', properties: {} },
   },
   {
     name: 'create_item',
@@ -486,10 +490,16 @@ export const runGeminiTurn = async (params: {
     { role: 'user', parts: userParts },
   ];
 
+  const snapshot = executor.getContextSnapshot?.() ?? '';
   const systemInstruction = {
     parts: [
       {
-        text: `You are Daily Notes assistant. Today is ${todayStr}. Use the provided tools to search, read, create, update, move, complete, or delete items in the user's journal. When adding multiple items or a nested tree with sub-items, ALWAYS use create_tree in a single tool call (with short keys and parentKey references) instead of calling create_item repeatedly. Keep replies concise and natural. Never modify calendar items.`,
+        text: `You are Daily Notes assistant. Today is ${todayStr}.
+The live journal snapshot below already lists Today, Overdue, Upcoming, and top-level Notes with their IDs.
+- Answer directly from the snapshot without calling read tools unless you need item body details or older items not in the snapshot.
+- Use IDs from the snapshot directly when calling update_item, move_item, set_status, or delete_item (no need to search first if the ID is already listed).
+- When adding multiple items or a nested tree with sub-items, ALWAYS use create_tree in a single tool call (with short keys and parentKey references) instead of calling create_item repeatedly.
+- Keep replies concise and natural. Never modify calendar items.${snapshot ? `\n\n${snapshot}` : ''}`,
       },
     ],
   };
@@ -545,20 +555,50 @@ export const runGeminiTurn = async (params: {
       };
     }
 
-    const responseParts: GeminiPart[] = fnCalls.map((call) => {
+    const executed = fnCalls.map((call) => {
       if (WRITE_TOOLS.has(call.functionCall.name)) {
         mutated = true;
       }
       const result = runTool(call.functionCall.name, call.functionCall.args ?? {}, executor);
-      return {
-        functionResponse: {
-          name: call.functionCall.name,
-          response: { result },
-        },
-      };
+      return { name: call.functionCall.name, args: call.functionCall.args ?? {}, result };
     });
 
+    const responseParts: GeminiPart[] = executed.map(({ name, result }) => ({
+      functionResponse: {
+        name,
+        response: { result },
+      },
+    }));
+
     contents.push({ role: 'user', parts: responseParts });
+
+    // Skip an extra confirmation round-trip when every tool call was a successful write
+    const allCleanWrites =
+      executed.length > 0 &&
+      executed.every(
+        ({ name, result }) =>
+          WRITE_TOOLS.has(name) &&
+          !(
+            result &&
+            typeof result === 'object' &&
+            ('error' in result || ('deleted' in result && (result as { deleted: boolean }).deleted === false))
+          )
+      );
+
+    if (allCleanWrites) {
+      const modelInlineText = modelContent.parts
+        .filter((p): p is { text: string } => 'text' in p)
+        .map((p) => p.text)
+        .join('\n')
+        .trim();
+      const summary = modelInlineText || formatWriteSummary(executed);
+      contents.push({ role: 'model', parts: [{ text: summary }] });
+      return {
+        replyText: summary,
+        mutated,
+        nextHistory: contents,
+      };
+    }
   }
 
   return {
@@ -566,6 +606,118 @@ export const runGeminiTurn = async (params: {
     mutated,
     nextHistory: contents,
   };
+};
+
+const formatWriteSummary = (
+  executed: Array<{ name: string; args: Record<string, unknown>; result: unknown }>
+): string => {
+  const lines: string[] = [];
+  for (const { name, args, result } of executed) {
+    const r = (result && typeof result === 'object' ? result : {}) as Record<string, unknown>;
+    if (name === 'create_tree') {
+      const count = Number(r.createdCount ?? 0);
+      const root = r.root as { title?: string; container?: ContainerRef } | null | undefined;
+      const where = root?.container ? containerDisplayLabel(root.container) : String(args.containerKey ?? 'Notes');
+      lines.push(
+        root?.title
+          ? `Added ${count} item${count === 1 ? '' : 's'} under "${root.title}" in ${where}.`
+          : `Added ${count} item${count === 1 ? '' : 's'} to ${where}.`
+      );
+    } else if (name === 'create_item') {
+      const title = String(r.title ?? args.title ?? 'item');
+      const container = r.container as ContainerRef | undefined;
+      const where = container ? containerDisplayLabel(container) : String(args.containerKey ?? '');
+      lines.push(`Added "${title}" to ${where}.`);
+    } else if (name === 'update_item') {
+      lines.push(`Updated "${String(r.title ?? 'item')}".`);
+    } else if (name === 'move_item') {
+      const container = r.container as ContainerRef | undefined;
+      const where = container ? containerDisplayLabel(container) : String(args.containerKey ?? '');
+      lines.push(`Moved "${String(r.title ?? 'item')}" to ${where}.`);
+    } else if (name === 'set_status') {
+      lines.push(`Marked "${String(r.title ?? 'item')}" as ${String(r.status ?? args.status ?? 'updated')}.`);
+    } else if (name === 'delete_item') {
+      lines.push('Deleted item.');
+    }
+  }
+  return lines.join('\n') || 'Done.';
+};
+
+export const buildCompactContextSnapshot = (
+  items: JournalItem[],
+  todayStr: string
+): string => {
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const fmt = (i: JournalItem) =>
+    `- [${i.id}] ${i.status === 'done' ? '[done] ' : ''}${i.time ? `${i.time} ` : ''}${i.title}${i.calendar ? ' (cal)' : ''}`;
+
+  const todayList = items
+    .filter(
+      (i) =>
+        i.status !== 'archived' &&
+        i.container.kind === 'day' &&
+        i.container.key === todayStr
+    )
+    .sort((a, b) => a.order - b.order)
+    .slice(0, 30);
+
+  const overdueList = items
+    .filter(
+      (i) =>
+        i.status === 'open' &&
+        !i.calendar &&
+        i.container.kind !== 'notes' &&
+        containerToEndDate(i.container) < todayStr &&
+        !hasInactiveAncestor(i, byId)
+    )
+    .sort((a, b) =>
+      containerToSortDate(b.container).localeCompare(containerToSortDate(a.container))
+    )
+    .slice(0, 25);
+
+  const upcomingList = items
+    .filter(
+      (i) =>
+        i.status !== 'archived' &&
+        !i.parentId &&
+        i.container.kind !== 'notes' &&
+        (i.container.kind === 'day'
+          ? i.container.key > todayStr
+          : containerToEndDate(i.container) >= todayStr)
+    )
+    .sort((a, b) =>
+      containerToSortDate(a.container).localeCompare(containerToSortDate(b.container))
+    )
+    .slice(0, 30);
+
+  const notesList = items
+    .filter(
+      (i) => i.status !== 'archived' && !i.parentId && i.container.kind === 'notes'
+    )
+    .sort((a, b) => a.order - b.order)
+    .slice(0, 40);
+
+  const sections: string[] = [];
+  sections.push(
+    `TODAY (${todayStr}):\n${todayList.length ? todayList.map(fmt).join('\n') : '(none)'}`
+  );
+  if (overdueList.length > 0) {
+    sections.push(
+      `OVERDUE:\n${overdueList.map((i) => `- [${i.id}] (${i.container.key}) ${i.title}`).join('\n')}`
+    );
+  }
+  if (upcomingList.length > 0) {
+    sections.push(
+      `UPCOMING:\n${upcomingList.map((i) => `- [${i.id}] (${i.container.key}) ${i.title}${i.calendar ? ' (cal)' : ''}`).join('\n')}`
+    );
+  }
+  if (notesList.length > 0) {
+    sections.push(
+      `NOTES (top-level):\n${notesList.map((i) => `- [${i.id}] ${i.title}`).join('\n')}`
+    );
+  }
+
+  return sections.join('\n\n');
 };
 
 export const createExecutorFromItems = (
@@ -580,6 +732,7 @@ export const createExecutorFromItems = (
     remove: GeminiToolExecutor['deleteItem'];
   }
 ): GeminiToolExecutor => ({
+  getContextSnapshot: () => buildCompactContextSnapshot(getItems(), todayStr),
   searchItems: (query) => {
     const tokens = tokenizeQuery(query);
     if (tokens.length === 0) return [];

@@ -11,7 +11,7 @@ import {
   parseJournalPath,
   resolveTreeParents,
 } from './tree';
-import { reconcilePull } from './merge';
+import { reconcilePull, resolveConflictItem } from './merge';
 import { getCalendarWindow, reconcileCalendarEvents } from './calendar';
 import { parseOutlineText } from './outlineImport';
 import { scoreItemSearch, tokenizeQuery } from './search';
@@ -473,5 +473,72 @@ describe('merge & calendar', () => {
       parentKey: nodes[0].key,
       depth: 1,
     });
+  });
+
+  it('preserves and rebases sub-items when resolving a conflict with Use Remote or Keep Local', () => {
+    const localParent: JournalItem = {
+      id: 'p1',
+      slug: 'plan',
+      status: 'open',
+      order: 1,
+      created: '2026-12-20',
+      title: 'Local Plan',
+      body: 'Local details',
+      history: [],
+      path: 'journal/2026/2026-12-27/plan.md',
+      parentId: null,
+      container: { kind: 'day', key: '2026-12-27' },
+      remoteSha: 'sha-old',
+      dirty: true,
+      updatedAt: 2,
+    };
+    const localChild: JournalItem = {
+      id: 'c1',
+      slug: 'step-1',
+      status: 'open',
+      order: 1,
+      created: '2026-12-27',
+      title: 'Step 1',
+      body: '',
+      history: [],
+      path: 'journal/2026/2026-12-27/plan/step-1.md',
+      parentId: 'p1',
+      container: { kind: 'day', key: '2026-12-27' },
+      dirty: true,
+      updatedAt: 2,
+    };
+    const remoteParent: JournalItem = {
+      ...localParent,
+      title: 'Remote Plan',
+      body: 'Remote details',
+      path: 'journal/2026/2026-12-26/plan.md',
+      container: { kind: 'day', key: '2026-12-26' },
+      remoteSha: 'sha-new',
+      dirty: false,
+    };
+    const conflict = {
+      id: 'p1',
+      title: 'Local Plan',
+      path: localParent.path,
+      detectedAt: '2026-12-27T18:00:00Z',
+      remoteItem: remoteParent,
+    };
+
+    const useRemote = resolveConflictItem([localParent, localChild], conflict, 'remote');
+    const rParent = useRemote.items.find((i) => i.id === 'p1')!;
+    const rChild = useRemote.items.find((i) => i.id === 'c1')!;
+    expect(rParent.title).toBe('Remote Plan');
+    expect(rChild.parentId).toBe('p1');
+    expect(rChild.path).toBe('journal/2026/2026-12-26/plan/step-1.md');
+    expect(rChild.container).toEqual({ kind: 'day', key: '2026-12-26' });
+    expect(useRemote.deletedPaths).toContain('journal/2026/2026-12-27/plan.md');
+    expect(useRemote.deletedPaths).toContain('journal/2026/2026-12-27/plan/step-1.md');
+
+    const keepLocal = resolveConflictItem([localParent, localChild], conflict, 'local');
+    const lParent = keepLocal.items.find((i) => i.id === 'p1')!;
+    const lChild = keepLocal.items.find((i) => i.id === 'c1')!;
+    expect(lParent.title).toBe('Local Plan');
+    expect(lChild.parentId).toBe('p1');
+    expect(keepLocal.deletedPaths).toContain('journal/2026/2026-12-26/plan.md');
   });
 });
